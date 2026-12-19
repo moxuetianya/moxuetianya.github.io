@@ -1,0 +1,340 @@
+
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <script src="https://blog.juzhong.asia/js/theme.min.js"></script>
+  <link rel="stylesheet" href="https://blog.juzhong.asia/abridge.css?h=11008b611808be942688" />
+  <link rel="stylesheet" href="https://blog.juzhong.asia/extra.css?h=c4e7981c56f052b93039" />
+  <meta charset="utf-8" />
+  <meta http-equiv="x-ua-compatible" content="ie=edge" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="base" content="https://blog.juzhong.asia" />
+  <meta name="HandheldFriendly" content="True" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="alternate" type="application/atom+xml" title="墨雪天琊 Atom Feed" href="https://blog.juzhong.asia/atom.xml" />
+  <meta name="robots" content="index, follow" />
+  <meta name="googlebot" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
+  <meta name="bingbot" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
+  <title>按一次空格无限连发：xremap + 青简 IBus + GTK 输入乱序排查记 | 墨雪天琊</title>
+  <meta name="copyright" content="墨雪天琊" />
+  <meta name="description" content="一次 Space 无限连发与 Shift 大写错乱的排查：evdev&#x2F;wev&#x2F;strace&#x2F;uinput 定位到 xremap 微秒级同批事件被青简 IBus 前端并发乱序；最终只修青简前端（spawn = false）即可（5ms 间隔补丁是当时的规避）。" />
+  <link rel="canonical" href="https://blog.juzhong.asia/2026/12/xremap-space-repeat-qingjian-ibus/" />
+  <meta property="og:url" content="https://blog.juzhong.asia/2026/12/xremap-space-repeat-qingjian-ibus/" />
+  <meta name="twitter:url" content="https://blog.juzhong.asia/2026/12/xremap-space-repeat-qingjian-ibus/" />
+  <meta property="og:description" content="一次 Space 无限连发与 Shift 大写错乱的排查：evdev&#x2F;wev&#x2F;strace&#x2F;uinput 定位到 xremap 微秒级同批事件被青简 IBus 前端并发乱序；最终只修青简前端（spawn = false）即可（5ms 间隔补丁是当时的规避）。" />
+  <meta name="twitter:description" content="一次 Space 无限连发与 Shift 大写错乱的排查：evdev&#x2F;wev&#x2F;strace&#x2F;uinput 定位到 xremap 微秒级同批事件被青简 IBus 前端并发乱序；最终只修青简前端（spawn = false）即可（5ms 间隔补丁是当时的规避）。" />
+  <meta property="og:title" content="按一次空格无限连发：xremap + 青简 IBus + GTK 输入乱序排查记 | 墨雪天琊" />
+  <meta name="twitter:title" content="按一次空格无限连发：xremap + 青简 IBus + GTK 输入乱序排查记 | 墨雪天琊" />
+  <meta name="twitter:card" content="summary" />
+  <meta property="og:site_name" content="墨雪天琊" />
+  <meta property="og:locale" content="zh_CN" />
+  <meta property="og:type" content="website" />
+  <meta property="og:updated_time" content="2026-12-19" />
+  <script defer src="https://talk.hyvor.com/embed/embed.js" type="module"></script>
+  <script defer src="https://blog.juzhong.asia/js/theme_button.js?h=12a31e87fcbe7a55e953"></script>
+  <script defer src="https://blog.juzhong.asia/js/email.js?h=ee3dd742e11c5014fdef"></script>
+  <script defer src="https://blog.juzhong.asia/js/codecopy.js?h=0a54f99e682443925d3a"></script>
+  <script defer src="https://blog.juzhong.asia/js/elasticlunr.min.js?h=4f648b9e42abdef9c436"></script>
+  <script defer src="https://blog.juzhong.asia/search_index.en.js?h=e0dc132bf2a4bfdc8a7f"></script>
+  <script defer src="https://blog.juzhong.asia/js/searchjava.js?h=afc943710b713d57871a"></script>
+  <noscript><link rel="stylesheet" href="https://blog.juzhong.asia/nojs.css" /></noscript>
+</head>
+<body>
+  <header>
+    <nav>
+      <div><big><a href="https://blog.juzhong.asia" title="墨雪天琊">墨雪天琊</a></big></div>
+      <div>
+
+        <div>
+          <ul><li><a class="s110" href="https://blog.juzhong.asia/"> 首页 </a></li><li><a class="s110" href="https://blog.juzhong.asia/archive/"> 归档 </a></li><li><a class="s110" href="https://blog.juzhong.asia/updated/"> 最近更新 </a></li><li><a class="s110" href="https://blog.juzhong.asia/tags/"> 标签 </a></li><li><a class="s110" href="https://blog.juzhong.asia/search/"> 搜索 </a></li><li><a class="s110" href="https://blog.juzhong.asia/obsidian/"> 摘录 </a></li><li><i type="reset" id="mode" class="js svgs adjust"></i></ul>
+        </div>
+
+        <div>
+          <div>
+            <form autocomplete=off class="js" name="goSearch" id="searchbox">
+              <div class="searchd">
+                <input id="searchinput" type="text" placeholder="搜索" title="Search" />
+                <button type="submit" title="Search" class="svgs svgm search"></button>
+              </div>
+              <div class="results"><div id="suggestions"></div></div>
+            </form>
+          </div>
+        </div>
+
+      </div>
+    </nav>
+  </header>
+  <main>
+    <article>
+      <h1><a href="https://blog.juzhong.asia/2026/12/xremap-space-repeat-qingjian-ibus/">按一次空格无限连发：xremap + 青简 IBus + GTK 输入乱序排查记</a></h1>
+
+      <span class="s95"> <span class="rpad"></span> 十二月 17, 2026 <span class="rpad"></span>更新: 十二月 19, 2026 <span class="rpad"></span> [<a href="https://blog.juzhong.asia/categories/zhuo-mian-yu-xiao-lu/">桌面与效率</a>] #<a href="https://blog.juzhong.asia/tags/linux/">Linux</a>  #<a href="https://blog.juzhong.asia/tags/wayland/">Wayland</a>  #<a href="https://blog.juzhong.asia/tags/keycode/">keycode</a>  #<a href="https://blog.juzhong.asia/tags/diao-shi/">调试</a> </span>
+
+    
+
+
+<blockquote>
+<p><strong>2026-12-18 追记（最终结论）</strong>：乱序的源头是<strong>青简 IBus 前端</strong>（zbus 接口默认 <code>spawn = true</code>，同批按键被并发处理、回复乱序）；只给前端加 <code>spawn = false</code>（按接收顺序处理）就能治本，空格连发、丢大写、误切英文三类现象全消。文中的 xremap 5ms 补丁只是当时的规避（现在不需要，原版备份 <code>~/.cargo/bin/xremap.bak-0.15.12</code>）；GNOME Shell 按序回注补丁、青简 PR #1351 也都不需要（留作资料 / 通用防线）。完整过程与对照复现见 tools 仓库 <code>homelab/troubleshooting/qingjian-ibus-input/</code>（<code>xremap-ibus-key-order.md</code>、<code>debian13-douhao-repro.md</code>，补丁与脚本同目录）。另一个独立问题「单击 Shift 切中英后 kitty 里 Shift 卡住」见<a href="/2026/12/qingjian-shift-release-stuck/">另一篇</a>。</p>
+</blockquote>
+<h2 id="xian-xiang">现象</h2>
+<p>本机桌面是 GNOME Wayland，键盘映射用 <a href="/2025/12/linux%E9%94%AE%E7%9B%98%E6%98%A0%E5%B0%84xremap/">xremap</a>（用户级 systemd 服务 <code>my_keymap.service</code>），输入法用青简（qingjian 0.4.1，IBus 前端），终端里跑 opencode TUI。</p>
+<p>问题是突然出现的，表现还一直在变：</p>
+<ol>
+<li><strong>按一次 Space，会持续输出空格</strong>。不是立刻连发，而是先出第一个，约 500ms 后再出一个，然后每隔约 30ms 出一个，像系统按键重复停不下来。<code>systemctl --user stop my_keymap.service</code> 停掉 xremap 立刻恢复。</li>
+<li>opencode TUI 里 <strong>Enter 间歇不能提交</strong>，按 Enter 只插入换行，消息末尾累积几十个空行。</li>
+<li>修完空格连发后，<strong>按住 Space（映射为 Shift）再按多个字母时大写不稳定</strong>；用户反馈「青简英文模式成功，中文模式还是不对」。</li>
+<li>期间还看到键盘 USB 偶发 <code>usb 1-10: USB disconnect</code> 后重连，以及鼠标滚轮在 opencode 里一阵一阵失灵（后者后来确认是 <code>sudo -A -k</code> 的 yad 授权框抢焦点，非主因）。</li>
+</ol>
+<p><code>dotfiles/keymap.yml</code> 的关键映射：</p>
+<pre data-lang="yaml" class="language-yaml "><code class="language-yaml" data-lang="yaml">modmap:
+  - name: Alt_R to Control_L
+    remap:
+      Alt_R: Control_L
+  - name: Space as Shift_L, Capslock as Control_L
+    remap:
+      Space:
+        held: Shift_L
+        alone: Space
+        free_hold: true
+      CapsLock:
+        held: Control_L
+        alone: CapsLock
+        free_hold: true
+keymap:
+  - name: Alt-V to Ctrl-V
+    remap:
+      Alt-V: Ctrl-V
+      Control-J: Enter
+      Control-M: Esc
+</code></pre>
+<h2 id="yong-liao-na-xie-gong-ju">用了哪些工具</h2>
+<table><thead><tr><th>工具 / 接口</th><th>用途</th></tr></thead><tbody>
+<tr><td><code>evdev</code> 原始事件监视（Python 读 <code>/dev/input/event*</code>）</td><td>只看特殊键：Space、Enter、Shift、Ctrl、CapsLock、Alt，不记录普通字母；用来确认「物理一次按键」和「xremap 虚拟键盘输出」长什么样</td></tr>
+<tr><td><code>xremap --list-devices</code> / <code>/proc/bus/input/devices</code> / <code>udevadm info</code></td><td>确认 xremap 抓了哪些设备、虚拟设备 <code>event20</code> 的 capabilities、udev <code>ID_INPUT_KEYBOARD</code> 等</td></tr>
+<tr><td><code>strace</code> 附加 <code>gnome-terminal-server</code> 和 <code>opencode</code></td><td>分别抓 VTE→pty 写入的字节（fd 13）和 opencode TUI 从 stdin 读到的字节（fd 17），对比「按键输入链」每一层是否被放大</td></tr>
+<tr><td><code>wev</code></td><td>Wayland 客户端直接看 <code>wl_keyboard.key</code> / <code>modifiers</code>，绕过 GTK/IBus，确认 compositor 侧收到的事件</td></tr>
+<tr><td>自写 uinput 合成键盘（Python 调 <code>/dev/uinput</code>）</td><td>不经过 xremap、也不经过物理键盘，直接注入 30µs / 2ms / 5ms 等不同 press-release 间隔，做隔离实验</td></tr>
+<tr><td><code>dbus-monitor --address "$(ibus address)"</code></td><td>抓 IBus 私有 bus 上 <code>org.freedesktop.IBus.Engine</code> 的 <code>ProcessKeyEvent(keyval, keycode, state)</code> 和 <code>CommitText</code></td></tr>
+<tr><td><code>journalctl --user -u my_keymap.service</code> / <code>journalctl -k</code></td><td>看 xremap 服务启停、grabbing 的设备、USB disconnect/重连时间线</td></tr>
+<tr><td>青简 <code>~/.local/share/qingjian/records/input-log.jsonl</code></td><td>看青简实际收到的拼音键、passthrough 文本和时间</td></tr>
+<tr><td><code>xremap</code> 0.15.12 源码 + <code>cargo build --release</code></td><td>读 <code>MultiPurposeKeyState</code> / <code>Event</code> / <code>Action</code> 实现，并编译本地补丁版</td></tr>
+<tr><td><code>systemctl --user</code> / <code>systemd-analyze</code> / <code>patch</code></td><td>改服务启动顺序、构建/安装/回滚 xremap 补丁</td></tr>
+</tbody></table>
+<h2 id="pai-cha-guo-cheng">排查过程</h2>
+<h3 id="1-xian-que-ren-bu-shi-opencode-de-enter-jian-wei-bian-liao">1. 先确认不是 opencode 的 Enter 键位变了</h3>
+<p>opencode v2.5.1 的键位定义：</p>
+<ul>
+<li><code>input_submit = return</code></li>
+<li><code>input_newline = shift+return, ctrl+return, alt+return, ctrl+j</code></li>
+</ul>
+<p>用 <code>strace -f -p &lt;opencode pid&gt; -e trace=read,readv -s 200</code> 抓它从 tty 读到的原始字节：普通 Enter 收到的是单个 <code>\r</code>，并且能成功提交。说明 Enter 变换行不是升级改键，而是输入链里残留了修饰键（例如 Shift），使 Return 命中了 <code>input_newline</code>。</p>
+<h3 id="2-kan-xremap-xu-ni-jian-pan-shu-chu-qi-shi-shi-gan-jing-de">2. 看 xremap 虚拟键盘：输出其实是「干净」的</h3>
+<p>一开始最像嫌疑人的是 xremap 自己。但给 <code>event20</code>（xremap 的 uinput 虚拟键盘）挂上只记录特殊键的监视器后，按下一次 Space 看到的是一对紧挨着的：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">&#x2F;dev&#x2F;input&#x2F;event20 xremap SPACE DOWN
+&#x2F;dev&#x2F;input&#x2F;event20 xremap SPACE UP   # 间隔 ~10–60µs
+</code></pre>
+<p>没有多余的 <code>REPEAT</code>，也没有键态异常。按住 Space + A/B/C 时输出也是完整配对的（这是后来修第二类问题时补充看的；当时第一版补丁还只看了一对 press/release）。</p>
+<p>所以问题不在「xremap 多发了几个 Space」，而是在它之后。</p>
+<h3 id="3-strace-zhua-dao-yi-ci-space-24-ge-kong-ge">3. strace 抓到「一次 Space → 24 个空格」</h3>
+<p>同时抓 <code>gnome-terminal-server</code> 往 pty 的写入和 <code>opencode</code> 从 stdin 的读取：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text"># VTE (gnome-terminal-server) write to fd 13
+write(13, &quot; &quot;, 1) = 1     # 00:48:15.277302
+write(13, &quot; &quot;, 1) = 1     # 00:48:15.776454  ← 499ms 后
+... 之后每 ~30ms 继续写一个 &quot; &quot;
+</code></pre>
+<p>对应的 xremap 输出在该时间点只有一次 <code>SPACE DOWN/UP</code>。另一段记录更直观：一次 Space tap 之后：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">11062 write(13, &quot;\r&quot;, 1)    # 提交上一条消息
+11062 write(13, &quot; &quot;, 1) × 24   # 一路连续 24 个空格
+11062 write(13, &quot;\177&quot;, 1) × 32  # 用户按退格清掉
+</code></pre>
+<p>opencode 的 stdin 也只是逐个读到了这些空格。<strong>一次物理 Space，在 VTE 这一侧变成了 24 个空格</strong>；而且启动时延和重复间隔正好是系统按键重复参数（500ms、~30ms 一次）。第一反应是 Mutter 的 repeat 定时器卡了，但怎么解释「xremap 只发了 press+release、Mutter 应该收到 release 取消 repeat」？</p>
+<h3 id="4-fen-ceng-ge-chi-wen-ti-chu-zai-gtk-qing-jian-ibus">4. 分层隔离：问题出在 GTK + 青简 IBus</h3>
+<p>接下来用合成键盘做变量控制，分别去掉或替换链路上的每一层：</p>
+<ol>
+<li><strong>Wayland 层（wev）</strong>：给 wev 窗口发一次由 xremap 产生的 tap，wev 日志只有一次 <code>key state: 1</code> 和 <code>key state: 0</code>，没有任何重复事件。说明不是 Mutter 在 repeat。</li>
+<li><strong>GTK 层</strong>：写一个最小的 <code>Gtk.Entry</code> 窗口做对照测试。
+<ul>
+<li>设置 <code>GTK_IM_MODULE=gtk-im-context-simple</code>（去掉 IBus）时，一次 xremap Space tap 只收到正常的 <code>key-press</code> + <code>key-release</code>，<strong>不连发</strong>。</li>
+<li>把 IBus 引擎切到 <code>libpinyin</code> 时，<strong>不连发</strong>；切回 <code>qingjian</code>，<strong>必现连发</strong>。</li>
+</ul>
+</li>
+<li><strong>不经过 xremap</strong>：直接用自写 uinput 设备注入一次 30µs 的 Space <code>DOWN</code>+<code>UP</code>（青简引擎生效），GTK 窗口同样复现连发。</li>
+<li><strong>调 press→release 间隔</strong>：在合成键盘上分别试 30µs、2ms、5ms、10ms、20ms。30µs 复现；<strong>从 2ms 开始就不复现</strong>，只有一对正常的 press/release。</li>
+</ol>
+<p>结论：xremap 的 <code>free_hold</code> 轻敲时发出的是「零时长 tap」——<code>Space press</code> 和 <code>Space release</code> 几乎在同一微秒级发出。青简 0.4.1 的 IBus 前端是独立进程（<code>qingjian-linux-ibus</code> 通过 Unix socket 连 <code>qingjian-linux-server</code>），一次按键往返有数 ms 延迟。GTK/IBus 路径在极短事件对下发生了乱序：<strong>先处理 release、后处理 press</strong>，导致 GTK 认为 Space 一直按着，于是按系统重复率无限连发。事件间隔 ≥2ms 后两事件落在不同处理轮次，乱序消失。</p>
+<h3 id="5-di-er-lei-wen-ti-an-zhu-space-dang-shift-tong-pi-de-shift-zi-mu-ye-bei-luan-xu">5. 第二类问题：按住 Space 当 Shift，同批的 Shift + 字母也被乱序</h3>
+<p>修完 Space 连发后，用户测试「按住 Space + 多个字母」发现大写不稳定。再看 xremap 输出：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">0.000  LEFTSHIFT DOWN
+0.000  A DOWN          # 同一批，间隔只有几微秒
+0.000  A UP
+...
+0.000  LEFTSHIFT UP
+</code></pre>
+<p>因为 <code>Space: held: Shift_L, alone: Space, free_hold: true</code>：按住 Space 时，xremap 在收到第一个字母的 press 时，才把 <code>Shift_L press</code> 和该字母 press 一起从同一批 action 里发出去，同样间隔只有微秒级。</p>
+<p>GTK 日志观察到过 <code>A</code> 的 press 先于 <code>Shift_L</code> 的 press、或者 release/state 错位；用简单的 <code>Gtk.Entry</code> 做对照（<code>GTK_IM_MODULE=gtk-im-context-simple</code> 时）：修复前按住 Space + A/B/C 输出小写 <code>abc</code>，补丁后输出大写 <code>ABC</code>。同一个微秒级同批事件问题，只是这次影响的是修饰键和字母的顺序。</p>
+<p>另外确认：上游 xremap 0.15.21 的 <code>MultiPurposeKeyState::press_and_release()</code> 仍然是连续发 press+release，没有加间隔；单靠升级不能解决。</p>
+<h3 id="6-fu-wu-qi-dong-shun-xu-linger-xia-kai-ji-jiu-qiang-jian-pan">6. 服务启动顺序：linger 下开机就抢键盘</h3>
+<p>看 <code>journalctl --user -u my_keymap.service</code> 和系统日志发现：</p>
+<ul>
+<li>用户开启了 <code>Linger=yes</code>，所以 <code>default.target</code> 在开机 GDM greeter 阶段就到达。</li>
+<li><code>my_keymap.service</code> 原来 <code>WantedBy=default.target</code>，23:49:49 就启动并 grab 键盘/创建虚拟键盘，而用户的 GNOME 会话 23:50:03 才开始。</li>
+<li>期间如果键盘 USB 断开重连，xremap 没有 <code>--watch</code>，会退出并每 5s 重启，反复重建 uinput 虚拟设备（<code>NRestarts=942034</code> 这种夸张计数也是这么来的）。</li>
+</ul>
+<p>这虽然不是本次 Space 连发的直接原因，但会让启动时机不可控、断连时状态更乱，一并修掉。</p>
+<h3 id="7-yi-ge-pai-cha-fu-chan-wu-bu-yao-yong-luo-uinput-he-cheng-capslock">7. 一个排查副产物：不要用裸 uinput 合成 CapsLock</h3>
+<p>排查中还遇到一个有意思的现象：用独立 uinput 设备模拟 CapsLock 后，<code>wev</code> 看到的 Wayland XKB 修饰状态与 IBus <code>ProcessKeyEvent</code> 里的 keyval/state 出现了脱节（一边认为 CapsLock 开、一边认为关）。这会导致青简中文模式下按住 Space（Shift）+ 字母大小写反过来，而英文模式看起来正常。</p>
+<p>这是测试手段污染了真实会话状态，不是最终修复要保留的东西：<strong>重启/注销重新登录</strong>会复位 XKB/IBus。后来凡是需要 GUI 测试，都先等窗口收到 <code>focus-in-event</code> 再注入按键，且用 <code>GTK_IM_MODULE=gtk-im-context-simple</code> 做基线对照；CapsLock 这类锁定键不要用裸 uinput 在生产会话里合成。</p>
+<h2 id="xiu-fu">修复</h2>
+<h3 id="xiu-fu-1-guo-du-gui-bi-ding-lun-hou-bu-zai-xu-yao-xremap-tong-pi-keyevent-qiang-zhi-jian-ge-5ms">修复 1（过渡规避，定论后不再需要）：xremap 同批 KeyEvent 强制间隔 ≥5ms</h3>
+<p>给 xremap 0.15.12 的 <code>src/main_impl.rs::handle_events()</code> 打补丁：处理同一批 <code>actions</code> 时，记录上一个 <code>Action::KeyEvent</code> 的时间；下一个 <code>KeyEvent</code> 到来前若间隔不足 5ms，就补睡到 5ms。非 KeyEvent action（如显式 <code>Action::Delay</code>）会重置计时。</p>
+<pre data-lang="rust" class="language-rust "><code class="language-rust" data-lang="rust">let mut last_key_event: Option&lt;Instant&gt; = None;
+for action in actions {
+    if matches!(action, Action::KeyEvent(_)) {
+        if let Some(prev) = last_key_event {
+            let min_gap = Duration::from_millis(5);
+            if let Some(remaining) = min_gap.checked_sub(prev.elapsed()) {
+                std::thread::sleep(remaining);
+            }
+        }
+        last_key_event = Some(Instant::now());
+    } else {
+        last_key_event = None;
+    }
+    let main_action = dispatcher.on_action(action, mainctrl)?;
+    ...
+}
+</code></pre>
+<p>补丁和完整排查记录已放在仓库 <code>homelab/troubleshooting/qingjian-ibus-input/</code> 下（<code>patches/xremap-0.15.12-batch-key-gap.patch</code>、<code>xremap-ibus-key-order.md</code>）。构建安装（<strong>过渡规避，2026-12-18 定论后不再需要，见文首追记</strong>）：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">cp -a &lt;xremap-0.15.12-src&gt; &#x2F;tmp&#x2F;xremap-patched
+patch -p1 -d &#x2F;tmp&#x2F;xremap-patched &lt; homelab&#x2F;troubleshooting&#x2F;qingjian-ibus-input&#x2F;patches&#x2F;xremap-0.15.12-batch-key-gap.patch
+cd &#x2F;tmp&#x2F;xremap-patched
+cargo build --release --features gnome
+cp -p ~&#x2F;.cargo&#x2F;bin&#x2F;xremap ~&#x2F;.cargo&#x2F;bin&#x2F;xremap.bak-0.15.12
+install -m 755 target&#x2F;release&#x2F;xremap ~&#x2F;.cargo&#x2F;bin&#x2F;xremap
+systemctl --user restart my_keymap.service
+</code></pre>
+<p>补丁后的合成验证：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">tap Space:
+  SPACE DOWN → +5.1ms → SPACE UP
+
+hold Space + A&#x2F;B&#x2F;C:
+  LEFTSHIFT DOWN → +5.1ms → A DOWN&#x2F;UP → B DOWN&#x2F;UP → C DOWN&#x2F;UP → LEFTSHIFT UP
+</code></pre>
+<p>GTK simple IM 实测输出 <code>ABC</code> 大写；Space tap 只出一对 press/release。<code>keymap.yml</code> 一行没动。</p>
+<h3 id="xiu-fu-2-my-keymap-service-yi-kao-tu-xing-hui-hua-qi-dong">修复 2：<code>my_keymap.service</code> 依靠图形会话启动</h3>
+<p>把 <code>dotfiles/.my_local/bin/my_keymap.sh</code> 生成模板里的 unit 改成：</p>
+<pre data-lang="ini" class="language-ini "><code class="language-ini" data-lang="ini">[Unit]
+Description=Config my keymap
+After=graphical-session.target
+BindsTo=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=&#x2F;home&#x2F;&lt;user&gt;&#x2F;.cargo&#x2F;bin&#x2F;xremap &quot;&lt;repo&gt;&#x2F;dotfiles&#x2F;keymap.yml&quot;
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
+</code></pre>
+<p>重跑 <code>bash dotfiles/.my_local/bin/my_keymap.sh</code>，确认 <code>~/.config/systemd/user/graphical-session.target.wants/my_keymap.service</code> 软链存在、服务 active。</p>
+<h2 id="yan-zheng-yu-xian-zhuang">验证与现状</h2>
+<ul>
+<li><code>my_keymap.service</code> active，After/BindsTo/WantedBy 已切到 <code>graphical-session.target</code>。</li>
+<li>修复前：一次 xremap Space tap → VTE 500ms 后每 ~30ms 重复写空格；合成 30µs tap 同样复现。</li>
+<li>修复后：
+<ul>
+<li>xremap 输出同批连续按键间隔 ≥5ms；</li>
+<li>Space 轻敲 = 单 press/单 release；按住 Space + A/B/C = 大写 <code>ABC</code>（GTK simple 基线）；</li>
+<li>原版 xremap 备份在 <code>~/.cargo/bin/xremap.bak-0.15.12</code>，回滚只需覆盖回去并重启服务。</li>
+</ul>
+</li>
+<li>遗留注意：
+<ul>
+<li>排查中合成的 CapsLock 曾造成 Wayland XKB 与 IBus 修饰状态脱节，需重启/注销复位后再完整复测青简中文模式；已确认这不是 xremap 输出事件数量的问题。</li>
+<li>键盘 USB 偶发断连是独立硬件/线材/接口课题；xremap 目前还没加 <code>--watch</code>，后续可加 <code>--watch=device</code> 或限定 <code>/dev/input/by-id/...event-kbd</code>，避免断连后 5s 重启循环。</li>
+</ul>
+</li>
+</ul>
+<h2 id="fu-pan-zhe-ci-pai-cha-zuo-dui-liao-shen-me">复盘：这次排查做对了什么</h2>
+<ol>
+<li><strong>先用 evdev 排除「输出放大」</strong>：只看特殊键的原始事件，确认一次物理按键在 xremap 输出里到底有几个 DOWN/UP，而不是凭现象猜「xremap 连发了」。</li>
+<li><strong>把输入链逐层截开</strong>：Wayland（wev）→ VTE/pty write（strace）→ 应用 stdin read（strace）→ 输入法（IBus D-Bus）→ xremap 输出（evdev）。哪一层从 1 个字节变成 N 个字节非常直观。</li>
+<li><strong>变量控制</strong>：<code>GTK_IM_MODULE=gtk-im-context-simple</code>、切 <code>libpinyin</code>、交叉换输入法、绕过 xremap 直接 uinput 注入、把 30µs 调成 2/5/10/20ms——很快锁定「青简 IBus 路径 + 极短 press/release」这一组合。</li>
+<li><strong>测试不能污染生产会话</strong>：用 uinput 合成按键会真的送到焦点窗口；wev 也会抢焦点。必须做焦点检查（等 <code>focus-in</code>）或做只读监视，且不要合成 CapsLock 这类锁定键——否则会出现「越查越乱」的假象。</li>
+</ol>
+
+      <nav>
+        <div>
+          <a href="https://blog.juzhong.asia/2026/12/pve-node-reset-softdog-watchdog/">&#8249; PVE 节点莫名重启：从 journal 到 BMC SEL，最后查到自带的 softdog 看门狗</a>
+        </div>
+        <div>
+          <a href="https://blog.juzhong.asia/2026/12/systemd-user-env-vars/"> systemd --user 环境变量：从 remote-viewer 启动慢到 xdg-desktop-portal 超时 &#8250;</a>
+        </div>
+      </nav>
+    </article>
+
+    <div class="sblock">
+      <div class="blockdiv sticky">
+        <a class="b s150" href="#">索引</a>
+        <div>
+          <a href="#xian-xiang">现象</a>
+        </div>
+        <div>
+          <a href="#yong-liao-na-xie-gong-ju">用了哪些工具</a>
+        </div>
+        <div>
+          <a href="#pai-cha-guo-cheng">排查过程</a>
+        </div>
+        <div class="hpad">
+          <a href="#1-xian-que-ren-bu-shi-opencode-de-enter-jian-wei-bian-liao"><small>- 1. 先确认不是 opencode 的 Enter 键位变了</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#2-kan-xremap-xu-ni-jian-pan-shu-chu-qi-shi-shi-gan-jing-de"><small>- 2. 看 xremap 虚拟键盘：输出其实是「干净」的</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#3-strace-zhua-dao-yi-ci-space-24-ge-kong-ge"><small>- 3. strace 抓到「一次 Space → 24 个空格」</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#4-fen-ceng-ge-chi-wen-ti-chu-zai-gtk-qing-jian-ibus"><small>- 4. 分层隔离：问题出在 GTK + 青简 IBus</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#5-di-er-lei-wen-ti-an-zhu-space-dang-shift-tong-pi-de-shift-zi-mu-ye-bei-luan-xu"><small>- 5. 第二类问题：按住 Space 当 Shift，同批的 Shift + 字母也被乱序</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#6-fu-wu-qi-dong-shun-xu-linger-xia-kai-ji-jiu-qiang-jian-pan"><small>- 6. 服务启动顺序：linger 下开机就抢键盘</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#7-yi-ge-pai-cha-fu-chan-wu-bu-yao-yong-luo-uinput-he-cheng-capslock"><small>- 7. 一个排查副产物：不要用裸 uinput 合成 CapsLock</small></a>
+        </div>
+        <div>
+          <a href="#xiu-fu">修复</a>
+        </div>
+        <div class="hpad">
+          <a href="#xiu-fu-1-guo-du-gui-bi-ding-lun-hou-bu-zai-xu-yao-xremap-tong-pi-keyevent-qiang-zhi-jian-ge-5ms"><small>- 修复 1（过渡规避，定论后不再需要）：xremap 同批 KeyEvent 强制间隔 ≥5ms</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#xiu-fu-2-my-keymap-service-yi-kao-tu-xing-hui-hua-qi-dong"><small>- 修复 2：my_keymap.service 依靠图形会话启动</small></a>
+        </div>
+        <div>
+          <a href="#yan-zheng-yu-xian-zhuang">验证与现状</a>
+        </div>
+        <div>
+          <a href="#fu-pan-zhe-ci-pai-cha-zuo-dui-liao-shen-me">复盘：这次排查做对了什么</a>
+        </div>
+      </div>
+    </div>
+  </main>
+  <footer>
+    <div class="c">
+      <nav class="tpad"><div></div></nav>
+      <p> &copy; <span id="year">2026</span> 墨雪天琊</p>
+      <p>Powered by <a href="https://www.getzola.org/" target="_blank">Zola</a> & <a href="https://github.com/jieiku/abridge/" target="_blank">Abridge</a></p>
+    </div>
+  </footer><span class="topout">
+<span class="topleft"> </span><a href="#" class="top" title="Back to Top"><i class="svgs svgh angu"></i></a>
+</span>
+</body>
+</html>

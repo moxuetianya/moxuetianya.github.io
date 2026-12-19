@@ -1,0 +1,281 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en">
+    <title>墨雪天琊 - keycode</title>
+    <subtitle>墨雪天琊的技术博客</subtitle>
+    <link rel="self" type="application/atom+xml" href="https://blog.juzhong.asia/tags/keycode/atom.xml"/>
+    <link rel="alternate" type="text/html" href="https://blog.juzhong.asia"/>
+    <generator uri="https://www.getzola.org/">Zola</generator>
+    <updated>2026-12-19T00:00:00+00:00</updated>
+    <id>https://blog.juzhong.asia/tags/keycode/atom.xml</id>
+    <entry xml:lang="en">
+        <title>按一次空格无限连发：xremap + 青简 IBus + GTK 输入乱序排查记</title>
+        <published>2026-12-17T02:01:20+08:00</published>
+        <updated>2026-12-19T00:00:00+00:00</updated>
+        
+        <author>
+          <name>
+            
+              moxuetianya
+            
+          </name>
+        </author>
+        
+        <link rel="alternate" type="text/html" href="https://blog.juzhong.asia/2026/12/xremap-space-repeat-qingjian-ibus/"/>
+        <id>https://blog.juzhong.asia/2026/12/xremap-space-repeat-qingjian-ibus/</id>
+        
+        <content type="html" xml:base="https://blog.juzhong.asia/2026/12/xremap-space-repeat-qingjian-ibus/">&lt;blockquote&gt;
+&lt;p&gt;&lt;strong&gt;2026-12-18 追记（最终结论）&lt;&#x2F;strong&gt;：乱序的源头是&lt;strong&gt;青简 IBus 前端&lt;&#x2F;strong&gt;（zbus 接口默认 &lt;code&gt;spawn = true&lt;&#x2F;code&gt;，同批按键被并发处理、回复乱序）；只给前端加 &lt;code&gt;spawn = false&lt;&#x2F;code&gt;（按接收顺序处理）就能治本，空格连发、丢大写、误切英文三类现象全消。文中的 xremap 5ms 补丁只是当时的规避（现在不需要，原版备份 &lt;code&gt;~&#x2F;.cargo&#x2F;bin&#x2F;xremap.bak-0.15.12&lt;&#x2F;code&gt;）；GNOME Shell 按序回注补丁、青简 PR #1351 也都不需要（留作资料 &#x2F; 通用防线）。完整过程与对照复现见 tools 仓库 &lt;code&gt;homelab&#x2F;troubleshooting&#x2F;qingjian-ibus-input&#x2F;&lt;&#x2F;code&gt;（&lt;code&gt;xremap-ibus-key-order.md&lt;&#x2F;code&gt;、&lt;code&gt;debian13-douhao-repro.md&lt;&#x2F;code&gt;，补丁与脚本同目录）。另一个独立问题「单击 Shift 切中英后 kitty 里 Shift 卡住」见&lt;a href=&quot;&#x2F;2026&#x2F;12&#x2F;qingjian-shift-release-stuck&#x2F;&quot;&gt;另一篇&lt;&#x2F;a&gt;。&lt;&#x2F;p&gt;
+&lt;&#x2F;blockquote&gt;
+&lt;h2 id=&quot;xian-xiang&quot;&gt;现象&lt;&#x2F;h2&gt;
+&lt;p&gt;本机桌面是 GNOME Wayland，键盘映射用 &lt;a href=&quot;&#x2F;2025&#x2F;12&#x2F;linux%E9%94%AE%E7%9B%98%E6%98%A0%E5%B0%84xremap&#x2F;&quot;&gt;xremap&lt;&#x2F;a&gt;（用户级 systemd 服务 &lt;code&gt;my_keymap.service&lt;&#x2F;code&gt;），输入法用青简（qingjian 0.4.1，IBus 前端），终端里跑 opencode TUI。&lt;&#x2F;p&gt;
+&lt;p&gt;问题是突然出现的，表现还一直在变：&lt;&#x2F;p&gt;
+&lt;ol&gt;
+&lt;li&gt;&lt;strong&gt;按一次 Space，会持续输出空格&lt;&#x2F;strong&gt;。不是立刻连发，而是先出第一个，约 500ms 后再出一个，然后每隔约 30ms 出一个，像系统按键重复停不下来。&lt;code&gt;systemctl --user stop my_keymap.service&lt;&#x2F;code&gt; 停掉 xremap 立刻恢复。&lt;&#x2F;li&gt;
+&lt;li&gt;opencode TUI 里 &lt;strong&gt;Enter 间歇不能提交&lt;&#x2F;strong&gt;，按 Enter 只插入换行，消息末尾累积几十个空行。&lt;&#x2F;li&gt;
+&lt;li&gt;修完空格连发后，&lt;strong&gt;按住 Space（映射为 Shift）再按多个字母时大写不稳定&lt;&#x2F;strong&gt;；用户反馈「青简英文模式成功，中文模式还是不对」。&lt;&#x2F;li&gt;
+&lt;li&gt;期间还看到键盘 USB 偶发 &lt;code&gt;usb 1-10: USB disconnect&lt;&#x2F;code&gt; 后重连，以及鼠标滚轮在 opencode 里一阵一阵失灵（后者后来确认是 &lt;code&gt;sudo -A -k&lt;&#x2F;code&gt; 的 yad 授权框抢焦点，非主因）。&lt;&#x2F;li&gt;
+&lt;&#x2F;ol&gt;
+&lt;p&gt;&lt;code&gt;dotfiles&#x2F;keymap.yml&lt;&#x2F;code&gt; 的关键映射：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;yaml&quot; class=&quot;language-yaml &quot;&gt;&lt;code class=&quot;language-yaml&quot; data-lang=&quot;yaml&quot;&gt;modmap:
+  - name: Alt_R to Control_L
+    remap:
+      Alt_R: Control_L
+  - name: Space as Shift_L, Capslock as Control_L
+    remap:
+      Space:
+        held: Shift_L
+        alone: Space
+        free_hold: true
+      CapsLock:
+        held: Control_L
+        alone: CapsLock
+        free_hold: true
+keymap:
+  - name: Alt-V to Ctrl-V
+    remap:
+      Alt-V: Ctrl-V
+      Control-J: Enter
+      Control-M: Esc
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;h2 id=&quot;yong-liao-na-xie-gong-ju&quot;&gt;用了哪些工具&lt;&#x2F;h2&gt;
+&lt;table&gt;&lt;thead&gt;&lt;tr&gt;&lt;th&gt;工具 &#x2F; 接口&lt;&#x2F;th&gt;&lt;th&gt;用途&lt;&#x2F;th&gt;&lt;&#x2F;tr&gt;&lt;&#x2F;thead&gt;&lt;tbody&gt;
+&lt;tr&gt;&lt;td&gt;&lt;code&gt;evdev&lt;&#x2F;code&gt; 原始事件监视（Python 读 &lt;code&gt;&#x2F;dev&#x2F;input&#x2F;event*&lt;&#x2F;code&gt;）&lt;&#x2F;td&gt;&lt;td&gt;只看特殊键：Space、Enter、Shift、Ctrl、CapsLock、Alt，不记录普通字母；用来确认「物理一次按键」和「xremap 虚拟键盘输出」长什么样&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;&lt;code&gt;xremap --list-devices&lt;&#x2F;code&gt; &#x2F; &lt;code&gt;&#x2F;proc&#x2F;bus&#x2F;input&#x2F;devices&lt;&#x2F;code&gt; &#x2F; &lt;code&gt;udevadm info&lt;&#x2F;code&gt;&lt;&#x2F;td&gt;&lt;td&gt;确认 xremap 抓了哪些设备、虚拟设备 &lt;code&gt;event20&lt;&#x2F;code&gt; 的 capabilities、udev &lt;code&gt;ID_INPUT_KEYBOARD&lt;&#x2F;code&gt; 等&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;&lt;code&gt;strace&lt;&#x2F;code&gt; 附加 &lt;code&gt;gnome-terminal-server&lt;&#x2F;code&gt; 和 &lt;code&gt;opencode&lt;&#x2F;code&gt;&lt;&#x2F;td&gt;&lt;td&gt;分别抓 VTE→pty 写入的字节（fd 13）和 opencode TUI 从 stdin 读到的字节（fd 17），对比「按键输入链」每一层是否被放大&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;&lt;code&gt;wev&lt;&#x2F;code&gt;&lt;&#x2F;td&gt;&lt;td&gt;Wayland 客户端直接看 &lt;code&gt;wl_keyboard.key&lt;&#x2F;code&gt; &#x2F; &lt;code&gt;modifiers&lt;&#x2F;code&gt;，绕过 GTK&#x2F;IBus，确认 compositor 侧收到的事件&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;自写 uinput 合成键盘（Python 调 &lt;code&gt;&#x2F;dev&#x2F;uinput&lt;&#x2F;code&gt;）&lt;&#x2F;td&gt;&lt;td&gt;不经过 xremap、也不经过物理键盘，直接注入 30µs &#x2F; 2ms &#x2F; 5ms 等不同 press-release 间隔，做隔离实验&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;&lt;code&gt;dbus-monitor --address &quot;$(ibus address)&quot;&lt;&#x2F;code&gt;&lt;&#x2F;td&gt;&lt;td&gt;抓 IBus 私有 bus 上 &lt;code&gt;org.freedesktop.IBus.Engine&lt;&#x2F;code&gt; 的 &lt;code&gt;ProcessKeyEvent(keyval, keycode, state)&lt;&#x2F;code&gt; 和 &lt;code&gt;CommitText&lt;&#x2F;code&gt;&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;&lt;code&gt;journalctl --user -u my_keymap.service&lt;&#x2F;code&gt; &#x2F; &lt;code&gt;journalctl -k&lt;&#x2F;code&gt;&lt;&#x2F;td&gt;&lt;td&gt;看 xremap 服务启停、grabbing 的设备、USB disconnect&#x2F;重连时间线&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;青简 &lt;code&gt;~&#x2F;.local&#x2F;share&#x2F;qingjian&#x2F;records&#x2F;input-log.jsonl&lt;&#x2F;code&gt;&lt;&#x2F;td&gt;&lt;td&gt;看青简实际收到的拼音键、passthrough 文本和时间&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;&lt;code&gt;xremap&lt;&#x2F;code&gt; 0.15.12 源码 + &lt;code&gt;cargo build --release&lt;&#x2F;code&gt;&lt;&#x2F;td&gt;&lt;td&gt;读 &lt;code&gt;MultiPurposeKeyState&lt;&#x2F;code&gt; &#x2F; &lt;code&gt;Event&lt;&#x2F;code&gt; &#x2F; &lt;code&gt;Action&lt;&#x2F;code&gt; 实现，并编译本地补丁版&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;&lt;code&gt;systemctl --user&lt;&#x2F;code&gt; &#x2F; &lt;code&gt;systemd-analyze&lt;&#x2F;code&gt; &#x2F; &lt;code&gt;patch&lt;&#x2F;code&gt;&lt;&#x2F;td&gt;&lt;td&gt;改服务启动顺序、构建&#x2F;安装&#x2F;回滚 xremap 补丁&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;&#x2F;tbody&gt;&lt;&#x2F;table&gt;
+&lt;h2 id=&quot;pai-cha-guo-cheng&quot;&gt;排查过程&lt;&#x2F;h2&gt;
+&lt;h3 id=&quot;1-xian-que-ren-bu-shi-opencode-de-enter-jian-wei-bian-liao&quot;&gt;1. 先确认不是 opencode 的 Enter 键位变了&lt;&#x2F;h3&gt;
+&lt;p&gt;opencode v2.5.1 的键位定义：&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;code&gt;input_submit = return&lt;&#x2F;code&gt;&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;code&gt;input_newline = shift+return, ctrl+return, alt+return, ctrl+j&lt;&#x2F;code&gt;&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;p&gt;用 &lt;code&gt;strace -f -p &amp;lt;opencode pid&amp;gt; -e trace=read,readv -s 200&lt;&#x2F;code&gt; 抓它从 tty 读到的原始字节：普通 Enter 收到的是单个 &lt;code&gt;\r&lt;&#x2F;code&gt;，并且能成功提交。说明 Enter 变换行不是升级改键，而是输入链里残留了修饰键（例如 Shift），使 Return 命中了 &lt;code&gt;input_newline&lt;&#x2F;code&gt;。&lt;&#x2F;p&gt;
+&lt;h3 id=&quot;2-kan-xremap-xu-ni-jian-pan-shu-chu-qi-shi-shi-gan-jing-de&quot;&gt;2. 看 xremap 虚拟键盘：输出其实是「干净」的&lt;&#x2F;h3&gt;
+&lt;p&gt;一开始最像嫌疑人的是 xremap 自己。但给 &lt;code&gt;event20&lt;&#x2F;code&gt;（xremap 的 uinput 虚拟键盘）挂上只记录特殊键的监视器后，按下一次 Space 看到的是一对紧挨着的：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;&amp;#x2F;dev&amp;#x2F;input&amp;#x2F;event20 xremap SPACE DOWN
+&amp;#x2F;dev&amp;#x2F;input&amp;#x2F;event20 xremap SPACE UP   # 间隔 ~10–60µs
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;没有多余的 &lt;code&gt;REPEAT&lt;&#x2F;code&gt;，也没有键态异常。按住 Space + A&#x2F;B&#x2F;C 时输出也是完整配对的（这是后来修第二类问题时补充看的；当时第一版补丁还只看了一对 press&#x2F;release）。&lt;&#x2F;p&gt;
+&lt;p&gt;所以问题不在「xremap 多发了几个 Space」，而是在它之后。&lt;&#x2F;p&gt;
+&lt;h3 id=&quot;3-strace-zhua-dao-yi-ci-space-24-ge-kong-ge&quot;&gt;3. strace 抓到「一次 Space → 24 个空格」&lt;&#x2F;h3&gt;
+&lt;p&gt;同时抓 &lt;code&gt;gnome-terminal-server&lt;&#x2F;code&gt; 往 pty 的写入和 &lt;code&gt;opencode&lt;&#x2F;code&gt; 从 stdin 的读取：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;# VTE (gnome-terminal-server) write to fd 13
+write(13, &amp;quot; &amp;quot;, 1) = 1     # 00:48:15.277302
+write(13, &amp;quot; &amp;quot;, 1) = 1     # 00:48:15.776454  ← 499ms 后
+... 之后每 ~30ms 继续写一个 &amp;quot; &amp;quot;
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;对应的 xremap 输出在该时间点只有一次 &lt;code&gt;SPACE DOWN&#x2F;UP&lt;&#x2F;code&gt;。另一段记录更直观：一次 Space tap 之后：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;11062 write(13, &amp;quot;\r&amp;quot;, 1)    # 提交上一条消息
+11062 write(13, &amp;quot; &amp;quot;, 1) × 24   # 一路连续 24 个空格
+11062 write(13, &amp;quot;\177&amp;quot;, 1) × 32  # 用户按退格清掉
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;opencode 的 stdin 也只是逐个读到了这些空格。&lt;strong&gt;一次物理 Space，在 VTE 这一侧变成了 24 个空格&lt;&#x2F;strong&gt;；而且启动时延和重复间隔正好是系统按键重复参数（500ms、~30ms 一次）。第一反应是 Mutter 的 repeat 定时器卡了，但怎么解释「xremap 只发了 press+release、Mutter 应该收到 release 取消 repeat」？&lt;&#x2F;p&gt;
+&lt;h3 id=&quot;4-fen-ceng-ge-chi-wen-ti-chu-zai-gtk-qing-jian-ibus&quot;&gt;4. 分层隔离：问题出在 GTK + 青简 IBus&lt;&#x2F;h3&gt;
+&lt;p&gt;接下来用合成键盘做变量控制，分别去掉或替换链路上的每一层：&lt;&#x2F;p&gt;
+&lt;ol&gt;
+&lt;li&gt;&lt;strong&gt;Wayland 层（wev）&lt;&#x2F;strong&gt;：给 wev 窗口发一次由 xremap 产生的 tap，wev 日志只有一次 &lt;code&gt;key state: 1&lt;&#x2F;code&gt; 和 &lt;code&gt;key state: 0&lt;&#x2F;code&gt;，没有任何重复事件。说明不是 Mutter 在 repeat。&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;GTK 层&lt;&#x2F;strong&gt;：写一个最小的 &lt;code&gt;Gtk.Entry&lt;&#x2F;code&gt; 窗口做对照测试。
+&lt;ul&gt;
+&lt;li&gt;设置 &lt;code&gt;GTK_IM_MODULE=gtk-im-context-simple&lt;&#x2F;code&gt;（去掉 IBus）时，一次 xremap Space tap 只收到正常的 &lt;code&gt;key-press&lt;&#x2F;code&gt; + &lt;code&gt;key-release&lt;&#x2F;code&gt;，&lt;strong&gt;不连发&lt;&#x2F;strong&gt;。&lt;&#x2F;li&gt;
+&lt;li&gt;把 IBus 引擎切到 &lt;code&gt;libpinyin&lt;&#x2F;code&gt; 时，&lt;strong&gt;不连发&lt;&#x2F;strong&gt;；切回 &lt;code&gt;qingjian&lt;&#x2F;code&gt;，&lt;strong&gt;必现连发&lt;&#x2F;strong&gt;。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;不经过 xremap&lt;&#x2F;strong&gt;：直接用自写 uinput 设备注入一次 30µs 的 Space &lt;code&gt;DOWN&lt;&#x2F;code&gt;+&lt;code&gt;UP&lt;&#x2F;code&gt;（青简引擎生效），GTK 窗口同样复现连发。&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;调 press→release 间隔&lt;&#x2F;strong&gt;：在合成键盘上分别试 30µs、2ms、5ms、10ms、20ms。30µs 复现；&lt;strong&gt;从 2ms 开始就不复现&lt;&#x2F;strong&gt;，只有一对正常的 press&#x2F;release。&lt;&#x2F;li&gt;
+&lt;&#x2F;ol&gt;
+&lt;p&gt;结论：xremap 的 &lt;code&gt;free_hold&lt;&#x2F;code&gt; 轻敲时发出的是「零时长 tap」——&lt;code&gt;Space press&lt;&#x2F;code&gt; 和 &lt;code&gt;Space release&lt;&#x2F;code&gt; 几乎在同一微秒级发出。青简 0.4.1 的 IBus 前端是独立进程（&lt;code&gt;qingjian-linux-ibus&lt;&#x2F;code&gt; 通过 Unix socket 连 &lt;code&gt;qingjian-linux-server&lt;&#x2F;code&gt;），一次按键往返有数 ms 延迟。GTK&#x2F;IBus 路径在极短事件对下发生了乱序：&lt;strong&gt;先处理 release、后处理 press&lt;&#x2F;strong&gt;，导致 GTK 认为 Space 一直按着，于是按系统重复率无限连发。事件间隔 ≥2ms 后两事件落在不同处理轮次，乱序消失。&lt;&#x2F;p&gt;
+&lt;h3 id=&quot;5-di-er-lei-wen-ti-an-zhu-space-dang-shift-tong-pi-de-shift-zi-mu-ye-bei-luan-xu&quot;&gt;5. 第二类问题：按住 Space 当 Shift，同批的 Shift + 字母也被乱序&lt;&#x2F;h3&gt;
+&lt;p&gt;修完 Space 连发后，用户测试「按住 Space + 多个字母」发现大写不稳定。再看 xremap 输出：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;0.000  LEFTSHIFT DOWN
+0.000  A DOWN          # 同一批，间隔只有几微秒
+0.000  A UP
+...
+0.000  LEFTSHIFT UP
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;因为 &lt;code&gt;Space: held: Shift_L, alone: Space, free_hold: true&lt;&#x2F;code&gt;：按住 Space 时，xremap 在收到第一个字母的 press 时，才把 &lt;code&gt;Shift_L press&lt;&#x2F;code&gt; 和该字母 press 一起从同一批 action 里发出去，同样间隔只有微秒级。&lt;&#x2F;p&gt;
+&lt;p&gt;GTK 日志观察到过 &lt;code&gt;A&lt;&#x2F;code&gt; 的 press 先于 &lt;code&gt;Shift_L&lt;&#x2F;code&gt; 的 press、或者 release&#x2F;state 错位；用简单的 &lt;code&gt;Gtk.Entry&lt;&#x2F;code&gt; 做对照（&lt;code&gt;GTK_IM_MODULE=gtk-im-context-simple&lt;&#x2F;code&gt; 时）：修复前按住 Space + A&#x2F;B&#x2F;C 输出小写 &lt;code&gt;abc&lt;&#x2F;code&gt;，补丁后输出大写 &lt;code&gt;ABC&lt;&#x2F;code&gt;。同一个微秒级同批事件问题，只是这次影响的是修饰键和字母的顺序。&lt;&#x2F;p&gt;
+&lt;p&gt;另外确认：上游 xremap 0.15.21 的 &lt;code&gt;MultiPurposeKeyState::press_and_release()&lt;&#x2F;code&gt; 仍然是连续发 press+release，没有加间隔；单靠升级不能解决。&lt;&#x2F;p&gt;
+&lt;h3 id=&quot;6-fu-wu-qi-dong-shun-xu-linger-xia-kai-ji-jiu-qiang-jian-pan&quot;&gt;6. 服务启动顺序：linger 下开机就抢键盘&lt;&#x2F;h3&gt;
+&lt;p&gt;看 &lt;code&gt;journalctl --user -u my_keymap.service&lt;&#x2F;code&gt; 和系统日志发现：&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;用户开启了 &lt;code&gt;Linger=yes&lt;&#x2F;code&gt;，所以 &lt;code&gt;default.target&lt;&#x2F;code&gt; 在开机 GDM greeter 阶段就到达。&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;code&gt;my_keymap.service&lt;&#x2F;code&gt; 原来 &lt;code&gt;WantedBy=default.target&lt;&#x2F;code&gt;，23:49:49 就启动并 grab 键盘&#x2F;创建虚拟键盘，而用户的 GNOME 会话 23:50:03 才开始。&lt;&#x2F;li&gt;
+&lt;li&gt;期间如果键盘 USB 断开重连，xremap 没有 &lt;code&gt;--watch&lt;&#x2F;code&gt;，会退出并每 5s 重启，反复重建 uinput 虚拟设备（&lt;code&gt;NRestarts=942034&lt;&#x2F;code&gt; 这种夸张计数也是这么来的）。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;p&gt;这虽然不是本次 Space 连发的直接原因，但会让启动时机不可控、断连时状态更乱，一并修掉。&lt;&#x2F;p&gt;
+&lt;h3 id=&quot;7-yi-ge-pai-cha-fu-chan-wu-bu-yao-yong-luo-uinput-he-cheng-capslock&quot;&gt;7. 一个排查副产物：不要用裸 uinput 合成 CapsLock&lt;&#x2F;h3&gt;
+&lt;p&gt;排查中还遇到一个有意思的现象：用独立 uinput 设备模拟 CapsLock 后，&lt;code&gt;wev&lt;&#x2F;code&gt; 看到的 Wayland XKB 修饰状态与 IBus &lt;code&gt;ProcessKeyEvent&lt;&#x2F;code&gt; 里的 keyval&#x2F;state 出现了脱节（一边认为 CapsLock 开、一边认为关）。这会导致青简中文模式下按住 Space（Shift）+ 字母大小写反过来，而英文模式看起来正常。&lt;&#x2F;p&gt;
+&lt;p&gt;这是测试手段污染了真实会话状态，不是最终修复要保留的东西：&lt;strong&gt;重启&#x2F;注销重新登录&lt;&#x2F;strong&gt;会复位 XKB&#x2F;IBus。后来凡是需要 GUI 测试，都先等窗口收到 &lt;code&gt;focus-in-event&lt;&#x2F;code&gt; 再注入按键，且用 &lt;code&gt;GTK_IM_MODULE=gtk-im-context-simple&lt;&#x2F;code&gt; 做基线对照；CapsLock 这类锁定键不要用裸 uinput 在生产会话里合成。&lt;&#x2F;p&gt;
+&lt;h2 id=&quot;xiu-fu&quot;&gt;修复&lt;&#x2F;h2&gt;
+&lt;h3 id=&quot;xiu-fu-1-guo-du-gui-bi-ding-lun-hou-bu-zai-xu-yao-xremap-tong-pi-keyevent-qiang-zhi-jian-ge-5ms&quot;&gt;修复 1（过渡规避，定论后不再需要）：xremap 同批 KeyEvent 强制间隔 ≥5ms&lt;&#x2F;h3&gt;
+&lt;p&gt;给 xremap 0.15.12 的 &lt;code&gt;src&#x2F;main_impl.rs::handle_events()&lt;&#x2F;code&gt; 打补丁：处理同一批 &lt;code&gt;actions&lt;&#x2F;code&gt; 时，记录上一个 &lt;code&gt;Action::KeyEvent&lt;&#x2F;code&gt; 的时间；下一个 &lt;code&gt;KeyEvent&lt;&#x2F;code&gt; 到来前若间隔不足 5ms，就补睡到 5ms。非 KeyEvent action（如显式 &lt;code&gt;Action::Delay&lt;&#x2F;code&gt;）会重置计时。&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;rust&quot; class=&quot;language-rust &quot;&gt;&lt;code class=&quot;language-rust&quot; data-lang=&quot;rust&quot;&gt;let mut last_key_event: Option&amp;lt;Instant&amp;gt; = None;
+for action in actions {
+    if matches!(action, Action::KeyEvent(_)) {
+        if let Some(prev) = last_key_event {
+            let min_gap = Duration::from_millis(5);
+            if let Some(remaining) = min_gap.checked_sub(prev.elapsed()) {
+                std::thread::sleep(remaining);
+            }
+        }
+        last_key_event = Some(Instant::now());
+    } else {
+        last_key_event = None;
+    }
+    let main_action = dispatcher.on_action(action, mainctrl)?;
+    ...
+}
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;补丁和完整排查记录已放在仓库 &lt;code&gt;homelab&#x2F;troubleshooting&#x2F;qingjian-ibus-input&#x2F;&lt;&#x2F;code&gt; 下（&lt;code&gt;patches&#x2F;xremap-0.15.12-batch-key-gap.patch&lt;&#x2F;code&gt;、&lt;code&gt;xremap-ibus-key-order.md&lt;&#x2F;code&gt;）。构建安装（&lt;strong&gt;过渡规避，2026-12-18 定论后不再需要，见文首追记&lt;&#x2F;strong&gt;）：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;bash&quot; class=&quot;language-bash &quot;&gt;&lt;code class=&quot;language-bash&quot; data-lang=&quot;bash&quot;&gt;cp -a &amp;lt;xremap-0.15.12-src&amp;gt; &amp;#x2F;tmp&amp;#x2F;xremap-patched
+patch -p1 -d &amp;#x2F;tmp&amp;#x2F;xremap-patched &amp;lt; homelab&amp;#x2F;troubleshooting&amp;#x2F;qingjian-ibus-input&amp;#x2F;patches&amp;#x2F;xremap-0.15.12-batch-key-gap.patch
+cd &amp;#x2F;tmp&amp;#x2F;xremap-patched
+cargo build --release --features gnome
+cp -p ~&amp;#x2F;.cargo&amp;#x2F;bin&amp;#x2F;xremap ~&amp;#x2F;.cargo&amp;#x2F;bin&amp;#x2F;xremap.bak-0.15.12
+install -m 755 target&amp;#x2F;release&amp;#x2F;xremap ~&amp;#x2F;.cargo&amp;#x2F;bin&amp;#x2F;xremap
+systemctl --user restart my_keymap.service
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;补丁后的合成验证：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;tap Space:
+  SPACE DOWN → +5.1ms → SPACE UP
+
+hold Space + A&amp;#x2F;B&amp;#x2F;C:
+  LEFTSHIFT DOWN → +5.1ms → A DOWN&amp;#x2F;UP → B DOWN&amp;#x2F;UP → C DOWN&amp;#x2F;UP → LEFTSHIFT UP
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;GTK simple IM 实测输出 &lt;code&gt;ABC&lt;&#x2F;code&gt; 大写；Space tap 只出一对 press&#x2F;release。&lt;code&gt;keymap.yml&lt;&#x2F;code&gt; 一行没动。&lt;&#x2F;p&gt;
+&lt;h3 id=&quot;xiu-fu-2-my-keymap-service-yi-kao-tu-xing-hui-hua-qi-dong&quot;&gt;修复 2：&lt;code&gt;my_keymap.service&lt;&#x2F;code&gt; 依靠图形会话启动&lt;&#x2F;h3&gt;
+&lt;p&gt;把 &lt;code&gt;dotfiles&#x2F;.my_local&#x2F;bin&#x2F;my_keymap.sh&lt;&#x2F;code&gt; 生成模板里的 unit 改成：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;ini&quot; class=&quot;language-ini &quot;&gt;&lt;code class=&quot;language-ini&quot; data-lang=&quot;ini&quot;&gt;[Unit]
+Description=Config my keymap
+After=graphical-session.target
+BindsTo=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=&amp;#x2F;home&amp;#x2F;&amp;lt;user&amp;gt;&amp;#x2F;.cargo&amp;#x2F;bin&amp;#x2F;xremap &amp;quot;&amp;lt;repo&amp;gt;&amp;#x2F;dotfiles&amp;#x2F;keymap.yml&amp;quot;
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;重跑 &lt;code&gt;bash dotfiles&#x2F;.my_local&#x2F;bin&#x2F;my_keymap.sh&lt;&#x2F;code&gt;，确认 &lt;code&gt;~&#x2F;.config&#x2F;systemd&#x2F;user&#x2F;graphical-session.target.wants&#x2F;my_keymap.service&lt;&#x2F;code&gt; 软链存在、服务 active。&lt;&#x2F;p&gt;
+&lt;h2 id=&quot;yan-zheng-yu-xian-zhuang&quot;&gt;验证与现状&lt;&#x2F;h2&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;code&gt;my_keymap.service&lt;&#x2F;code&gt; active，After&#x2F;BindsTo&#x2F;WantedBy 已切到 &lt;code&gt;graphical-session.target&lt;&#x2F;code&gt;。&lt;&#x2F;li&gt;
+&lt;li&gt;修复前：一次 xremap Space tap → VTE 500ms 后每 ~30ms 重复写空格；合成 30µs tap 同样复现。&lt;&#x2F;li&gt;
+&lt;li&gt;修复后：
+&lt;ul&gt;
+&lt;li&gt;xremap 输出同批连续按键间隔 ≥5ms；&lt;&#x2F;li&gt;
+&lt;li&gt;Space 轻敲 = 单 press&#x2F;单 release；按住 Space + A&#x2F;B&#x2F;C = 大写 &lt;code&gt;ABC&lt;&#x2F;code&gt;（GTK simple 基线）；&lt;&#x2F;li&gt;
+&lt;li&gt;原版 xremap 备份在 &lt;code&gt;~&#x2F;.cargo&#x2F;bin&#x2F;xremap.bak-0.15.12&lt;&#x2F;code&gt;，回滚只需覆盖回去并重启服务。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;&#x2F;li&gt;
+&lt;li&gt;遗留注意：
+&lt;ul&gt;
+&lt;li&gt;排查中合成的 CapsLock 曾造成 Wayland XKB 与 IBus 修饰状态脱节，需重启&#x2F;注销复位后再完整复测青简中文模式；已确认这不是 xremap 输出事件数量的问题。&lt;&#x2F;li&gt;
+&lt;li&gt;键盘 USB 偶发断连是独立硬件&#x2F;线材&#x2F;接口课题；xremap 目前还没加 &lt;code&gt;--watch&lt;&#x2F;code&gt;，后续可加 &lt;code&gt;--watch=device&lt;&#x2F;code&gt; 或限定 &lt;code&gt;&#x2F;dev&#x2F;input&#x2F;by-id&#x2F;...event-kbd&lt;&#x2F;code&gt;，避免断连后 5s 重启循环。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;h2 id=&quot;fu-pan-zhe-ci-pai-cha-zuo-dui-liao-shen-me&quot;&gt;复盘：这次排查做对了什么&lt;&#x2F;h2&gt;
+&lt;ol&gt;
+&lt;li&gt;&lt;strong&gt;先用 evdev 排除「输出放大」&lt;&#x2F;strong&gt;：只看特殊键的原始事件，确认一次物理按键在 xremap 输出里到底有几个 DOWN&#x2F;UP，而不是凭现象猜「xremap 连发了」。&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;把输入链逐层截开&lt;&#x2F;strong&gt;：Wayland（wev）→ VTE&#x2F;pty write（strace）→ 应用 stdin read（strace）→ 输入法（IBus D-Bus）→ xremap 输出（evdev）。哪一层从 1 个字节变成 N 个字节非常直观。&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;变量控制&lt;&#x2F;strong&gt;：&lt;code&gt;GTK_IM_MODULE=gtk-im-context-simple&lt;&#x2F;code&gt;、切 &lt;code&gt;libpinyin&lt;&#x2F;code&gt;、交叉换输入法、绕过 xremap 直接 uinput 注入、把 30µs 调成 2&#x2F;5&#x2F;10&#x2F;20ms——很快锁定「青简 IBus 路径 + 极短 press&#x2F;release」这一组合。&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;测试不能污染生产会话&lt;&#x2F;strong&gt;：用 uinput 合成按键会真的送到焦点窗口；wev 也会抢焦点。必须做焦点检查（等 &lt;code&gt;focus-in&lt;&#x2F;code&gt;）或做只读监视，且不要合成 CapsLock 这类锁定键——否则会出现「越查越乱」的假象。&lt;&#x2F;li&gt;
+&lt;&#x2F;ol&gt;
+</content>
+        
+    </entry>
+    <entry xml:lang="en">
+        <title>VT 下的键盘映射设置</title>
+        <published>2019-12-07T00:00:00+08:00</published>
+        <updated>2019-12-07T00:00:00+08:00</updated>
+        
+        <author>
+          <name>
+            
+              moxuetianya
+            
+          </name>
+        </author>
+        
+        <link rel="alternate" type="text/html" href="https://blog.juzhong.asia/2019/12/virtual-console-keymap/"/>
+        <id>https://blog.juzhong.asia/2019/12/virtual-console-keymap/</id>
+        
+        <summary type="html">&lt;h1 id=&quot;vt-xia-de-jian-pan-ying-she-she-zhi&quot;&gt;VT 下的键盘映射设置&lt;&#x2F;h1&gt;
+&lt;p&gt;最近遇到在 X11 下切换到 TTY 可以用 Ctrl+LeftAlt+Fn 或 Ctrl+RightAlt+Fn，但从 TTY 切换回 X11 只能使用 Ctrl+LeftAlt+Fn 的问题。
+为了手感比较一致今晚解决了这个问题并记录在这里，希望能帮助遇到同样问题的人。&lt;&#x2F;p&gt;
+&lt;p&gt;具体原因是 X11 下的键盘映射由 xkbmap 来管理，它默认提供了比较复杂的配置；但 VT 直接运行在内核上没有经过 X11 它的配置更直接和简单。
+这两份配置的不同导致了在 VT 下 RightAlt 不能正确映射。
+这里我们关心的是 keycode 到 keysym 的映射关系，
+更过关于 scancode, keycode, keysym 的概念解释可以先参考
+&lt;a rel=&quot;noopener&quot; target=&quot;_blank&quot; href=&quot;https:&#x2F;&#x2F;harttle.land&#x2F;2019&#x2F;08&#x2F;08&#x2F;linux-keymap-on-macbook.html&quot;&gt;ArchLinux 键盘映射&lt;&#x2F;a&gt; 的第一小节。
+这个 keycode 到 keysym 的映射关系就是我们常说的 keymap，
+就是装各种系统时要选的键盘布局。
+所有的 keymap 都存在 &lt;code&gt;&#x2F;usr&#x2F;share&#x2F;dbd&#x2F;keymaps&lt;&#x2F;code&gt; 中：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;bash&quot; class=&quot;language-bash &quot;&gt;&lt;code class=&quot;language-bash&quot; data-lang=&quot;bash&quot;&gt;find &amp;#x2F;usr&amp;#x2F;share&amp;#x2F;kbd&amp;#x2F;keymaps&amp;#x2F; -type f
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;关键在于 X11 和 VT 中如何选择这些文件，其中每个 .map.gz 文件解压后得到的 .map 文件即为键盘布局文件。文件中的数字表示 keycode，Alt、Control 这样的词即为 keysym。&lt;&#x2F;p&gt;
+&lt;div&gt;
+</summary>
+        
+    </entry>
+    <entry xml:lang="en">
+        <title>ArchLinux 键盘映射：交换 CapsLock 和 Ctrl</title>
+        <published>2019-08-08T00:00:00+08:00</published>
+        <updated>2019-08-08T00:00:00+08:00</updated>
+        
+        <author>
+          <name>
+            
+              moxuetianya
+            
+          </name>
+        </author>
+        
+        <link rel="alternate" type="text/html" href="https://blog.juzhong.asia/2019/08/linux-keymap-on-macbook/"/>
+        <id>https://blog.juzhong.asia/2019/08/linux-keymap-on-macbook/</id>
+        
+        <summary type="html">&lt;h1 id=&quot;archlinux-jian-pan-ying-she-jiao-huan-capslock-he-ctrl&quot;&gt;ArchLinux 键盘映射：交换 CapsLock 和 Ctrl&lt;&#x2F;h1&gt;
+&lt;p&gt;笔者在几个月前 &lt;a rel=&quot;noopener&quot; target=&quot;_blank&quot; href=&quot;https:&#x2F;&#x2F;harttle.land&#x2F;2019&#x2F;04&#x2F;26&#x2F;macbook-archlinux-install.html&quot;&gt;切换到 Linux&lt;&#x2F;a&gt; 下干活，使用 Xmodmap 交换掉 CapsLock 和 Ctrl。
+但 Xmodmap 只能改键无法区分是哪个键盘硬件设备（偏偏 HHKB 的 Caps 本来就在左边），而且只在 X11 下好使（Virtual Console 下不起作用）。
+于是近日研究了下 scancode 到 keycode 映射，通过 udev 匹配和配置特定的输入设备。
+Harttle 的环境是 Macbook 下的 ArchLinux，下面的命令以此为例，但其他环境也应该类似。&lt;&#x2F;p&gt;
+&lt;blockquote&gt;
+&lt;p&gt;注意：本文只讨论如何重新定义个别键的 keysym 的问题。更改键盘布局请参考 &lt;a rel=&quot;noopener&quot; target=&quot;_blank&quot; href=&quot;https:&#x2F;&#x2F;wiki.archlinux.org&#x2F;index.php&#x2F;Xorg&#x2F;Keyboard_configuration&quot;&gt;kbdmap&lt;&#x2F;a&gt;，更改快捷键请使用 xbindkeys 或 i3 bindsym 或你的桌面系统配置。&lt;&#x2F;p&gt;
+&lt;&#x2F;blockquote&gt;
+&lt;div&gt;
+</summary>
+        
+    </entry>
+</feed>

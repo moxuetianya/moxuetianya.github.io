@@ -1,0 +1,343 @@
+
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <script src="https://blog.juzhong.asia/js/theme.min.js"></script>
+  <link rel="stylesheet" href="https://blog.juzhong.asia/abridge.css?h=11008b611808be942688" />
+  <link rel="stylesheet" href="https://blog.juzhong.asia/extra.css?h=c4e7981c56f052b93039" />
+  <meta charset="utf-8" />
+  <meta http-equiv="x-ua-compatible" content="ie=edge" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="base" content="https://blog.juzhong.asia" />
+  <meta name="HandheldFriendly" content="True" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="alternate" type="application/atom+xml" title="墨雪天琊 Atom Feed" href="https://blog.juzhong.asia/atom.xml" />
+  <meta name="robots" content="index, follow" />
+  <meta name="googlebot" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
+  <meta name="bingbot" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
+  <title>局域网里冒出一台不认识的机器：从 MAC 位、EUI-64 到 bridge fdb 的排查思路 | 墨雪天琊</title>
+  <meta name="copyright" content="墨雪天琊" />
+  <meta name="description" content="陌生 IP&#x2F;MAC 出现后，如何用反向 DNS、端口 banner、MAC 的 U&#x2F;L 位、IPv6 EUI-64 与 bridge fdb 判断它是谁、是不是虚拟机。" />
+  <link rel="canonical" href="https://blog.juzhong.asia/2026/12/identify-unknown-lan-device-mac-eui64-bridge-fdb/" />
+  <meta property="og:url" content="https://blog.juzhong.asia/2026/12/identify-unknown-lan-device-mac-eui64-bridge-fdb/" />
+  <meta name="twitter:url" content="https://blog.juzhong.asia/2026/12/identify-unknown-lan-device-mac-eui64-bridge-fdb/" />
+  <meta property="og:description" content="陌生 IP&#x2F;MAC 出现后，如何用反向 DNS、端口 banner、MAC 的 U&#x2F;L 位、IPv6 EUI-64 与 bridge fdb 判断它是谁、是不是虚拟机。" />
+  <meta name="twitter:description" content="陌生 IP&#x2F;MAC 出现后，如何用反向 DNS、端口 banner、MAC 的 U&#x2F;L 位、IPv6 EUI-64 与 bridge fdb 判断它是谁、是不是虚拟机。" />
+  <meta property="og:title" content="局域网里冒出一台不认识的机器：从 MAC 位、EUI-64 到 bridge fdb 的排查思路 | 墨雪天琊" />
+  <meta name="twitter:title" content="局域网里冒出一台不认识的机器：从 MAC 位、EUI-64 到 bridge fdb 的排查思路 | 墨雪天琊" />
+  <meta name="twitter:card" content="summary" />
+  <meta property="og:site_name" content="墨雪天琊" />
+  <meta property="og:locale" content="zh_CN" />
+  <meta property="og:type" content="website" />
+  <meta property="og:updated_time" content="2026-12-02" />
+  <script defer src="https://talk.hyvor.com/embed/embed.js" type="module"></script>
+  <script defer src="https://blog.juzhong.asia/js/theme_button.js?h=12a31e87fcbe7a55e953"></script>
+  <script defer src="https://blog.juzhong.asia/js/email.js?h=ee3dd742e11c5014fdef"></script>
+  <script defer src="https://blog.juzhong.asia/js/codecopy.js?h=0a54f99e682443925d3a"></script>
+  <script defer src="https://blog.juzhong.asia/js/elasticlunr.min.js?h=4f648b9e42abdef9c436"></script>
+  <script defer src="https://blog.juzhong.asia/search_index.en.js?h=e0dc132bf2a4bfdc8a7f"></script>
+  <script defer src="https://blog.juzhong.asia/js/searchjava.js?h=afc943710b713d57871a"></script>
+  <noscript><link rel="stylesheet" href="https://blog.juzhong.asia/nojs.css" /></noscript>
+</head>
+<body>
+  <header>
+    <nav>
+      <div><big><a href="https://blog.juzhong.asia" title="墨雪天琊">墨雪天琊</a></big></div>
+      <div>
+
+        <div>
+          <ul><li><a class="s110" href="https://blog.juzhong.asia/"> 首页 </a></li><li><a class="s110" href="https://blog.juzhong.asia/archive/"> 归档 </a></li><li><a class="s110" href="https://blog.juzhong.asia/updated/"> 最近更新 </a></li><li><a class="s110" href="https://blog.juzhong.asia/tags/"> 标签 </a></li><li><a class="s110" href="https://blog.juzhong.asia/search/"> 搜索 </a></li><li><a class="s110" href="https://blog.juzhong.asia/obsidian/"> 摘录 </a></li><li><i type="reset" id="mode" class="js svgs adjust"></i></ul>
+        </div>
+
+        <div>
+          <div>
+            <form autocomplete=off class="js" name="goSearch" id="searchbox">
+              <div class="searchd">
+                <input id="searchinput" type="text" placeholder="搜索" title="Search" />
+                <button type="submit" title="Search" class="svgs svgm search"></button>
+              </div>
+              <div class="results"><div id="suggestions"></div></div>
+            </form>
+          </div>
+        </div>
+
+      </div>
+    </nav>
+  </header>
+  <main>
+    <article>
+      <h1><a href="https://blog.juzhong.asia/2026/12/identify-unknown-lan-device-mac-eui64-bridge-fdb/">局域网里冒出一台不认识的机器：从 MAC 位、EUI-64 到 bridge fdb 的排查思路</a></h1>
+
+      <span class="s95"> <span class="rpad"></span> 十二月 02, 2026 <span class="rpad"></span> [<a href="https://blog.juzhong.asia/categories/wang-luo-yu-an-quan/">网络与安全</a>] #<a href="https://blog.juzhong.asia/tags/wang-luo/">网络</a>  #<a href="https://blog.juzhong.asia/tags/ipv6/">ipv6</a>  #<a href="https://blog.juzhong.asia/tags/xie-yi-yu-biao-zhun/">协议与标准</a> </span>
+
+    
+
+
+<h2 id="qi-yin">起因</h2>
+<p>局域网里多出一条陌生记录：一个 IP，加一个 MAC。要回答的问题很朴素——<strong>它是哪台机器？</strong></p>
+<p>这件事可以完全从外面查，不需要登录目标。本文把这次排查的路径整理成一套可复用的流程，并顺带讲清两个特别容易踩的坑：</p>
+<ol>
+<li>MAC 首字节的 <code>U/L</code> 位是什么意思，为什么「本地管理地址」查不到厂商；</li>
+<li><code>ip neigh</code> 为什么<strong>不能</strong>用来判断对端是不是虚拟机，真正的依据是 <code>bridge fdb</code>。</li>
+</ol>
+<blockquote>
+<p>为便于演示，文中 IP、MAC、主机名均为示例值。</p>
+</blockquote>
+<h2 id="1-que-ren-zai-xian-na-dao-mac">1. 确认在线，拿到 MAC</h2>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">ping -c 2 -W 1 192.168.1.100
+ip neigh show 192.168.1.100
+# 192.168.1.100 dev br0 lladdr e6:3a:9c:12:34:56 REACHABLE
+</code></pre>
+<p>TTL 也能顺手给个方向：64 一般是 Linux/类 Unix，128 常常是 Windows。但这只是经验值，别当结论。</p>
+<h2 id="2-fan-cha-ming-zi">2. 反查名字</h2>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">dig +short -x 192.168.1.100      # device.lan
+getent hosts 192.168.1.100
+avahi-resolve -a 192.168.1.100   # mDNS，可能超时
+</code></pre>
+<p>很多路由器/dnsmasq 会自动登记 DHCP 客户端上报的主机名。反查一旦拿到名字，往往就是最快的那条线索——尤其是主机名本身像人名的场景。</p>
+<p>注意 mDNS 超时并不代表设备不存在：对方可能没装 avahi，或者组播被拦。以 DHCP/DNS 反查为准。</p>
+<h2 id="3-duan-kou-yu-banner">3. 端口与 banner</h2>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash"># -sT 是 connect 扫描，普通用户也能跑；-p- 扫全部 TCP 端口
+nmap -sT -Pn -p- --min-rate 3000 192.168.1.100
+
+# 版本探测 + 抓 SSH 主机公钥
+nmap -sT -Pn -sV -p22 --script ssh-hostkey 192.168.1.100
+
+# 只看 SSH banner
+nc -w 3 192.168.1.100 22 &lt;&#x2F;dev&#x2F;null | head -1
+</code></pre>
+<p>示例输出：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">PORT   STATE SERVICE VERSION
+22&#x2F;tcp open  ssh     OpenSSH 8.9p1 Ubuntu 3ubuntu0.18 (Ubuntu Linux; protocol 2.0)
+| ssh-hostkey:
+|   256 2d:9f:93:d6:f8:b0:5e:3d:ba:fb:4e:35:dc:0f:87:17 (ECDSA)
+|_  256 5e:4c:70:ac:e3:f6:10:63:a1:05:72:5b:a7:a1:8e:b6 (ED25519)
+</code></pre>
+<p>SSH banner 基本等于自报家门：这里直接能看出 Ubuntu 22.04（<code>8.9p1</code>）且补丁较新。只开一个 SSH 端口、其它全关，也是很典型的服务器/开发机画像。</p>
+<p>顺带把 host key 指纹记下来：同一台机器换了 IP 时，靠指纹还能认回来。</p>
+<h2 id="4-kan-mac-de-shen-fen-zheng-i-g-wei-yu-u-l-wei">4. 看 MAC 的「身份证」：I/G 位与 U/L 位</h2>
+<h3 id="4-1-di-yi-ge-zi-jie-li-cang-zhao-liang-ge-biao-zhi-wei">4.1 第一个字节里藏着两个标志位</h3>
+<p>MAC-48 是 48 位 = 24 位 OUI（厂商标识）+ 24 位设备号。<strong>第一个字节的最低位两位</strong>有特殊含义：</p>
+<table><thead><tr><th>位</th><th>名称</th><th>取值</th><th>含义</th></tr></thead><tbody>
+<tr><td>bit0</td><td>I/G（Individual/Group）</td><td>0</td><td>单播，发给某一块网卡</td></tr>
+<tr><td></td><td></td><td>1</td><td>组播/广播</td></tr>
+<tr><td>bit1</td><td>U/L（Universal/Local）</td><td>0</td><td><strong>全局唯一</strong>：OUI 由 IEEE 分配，能查到厂商</td></tr>
+<tr><td></td><td></td><td>1</td><td><strong>本地管理（LAA）</strong>：不在 IEEE 注册表里，查不到厂商</td></tr>
+</tbody></table>
+<h3 id="4-2-shi-li-mac-shi-shen-me-xing-zhi">4.2 示例 MAC 是什么性质</h3>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">e6 = 1110 0110
+       ^ ^
+       | └─ bit1 = 1  → 本地管理地址（LAA）
+       └─── bit0 = 0  → 单播
+</code></pre>
+<p>所以 <code>e6:3a:9c:12:34:56</code> 是一个正常的单播地址，但<strong>不是 IEEE 分配给任何厂商的 OUI</strong>，在 OUI 数据库里查 <code>e6:3a:9c</code> 什么也查不到——因为它本来就不在注册表里。</p>
+<h3 id="4-3-shui-hui-yong-laa">4.3 谁会用 LAA</h3>
+<ul>
+<li><strong>虚拟机/容器</strong>：没显式指定 MAC 时，很多虚拟化/容器网络会随机生成 LAA；</li>
+<li><strong>手机/笔记本的 Wi-Fi 随机化</strong>：为每个 SSID 生成随机 LAA，防跟踪；</li>
+<li><strong>手动设置</strong>：<code>ip link set dev eth0 address ...</code>；</li>
+<li>部分隧道/虚拟接口。</li>
+</ul>
+<h3 id="4-4-chang-jian-qian-zhui-dui-zhao-zhu-yi-laa-yi-ding-shi-sui-ji">4.4 常见前缀对照（注意 LAA ≠ 一定是随机）</h3>
+<table><thead><tr><th>前缀</th><th>U/L</th><th>常见来源</th></tr></thead><tbody>
+<tr><td><code>bc:24:11</code></td><td>0</td><td>QEMU 8.x 起的默认前缀，Proxmox 虚机常见</td></tr>
+<tr><td><code>08:00:27</code></td><td>0</td><td>VirtualBox（Oracle 注册 OUI）</td></tr>
+<tr><td><code>00:15:5d</code></td><td>0</td><td>Hyper-V（Microsoft 注册 OUI）</td></tr>
+<tr><td><code>00:16:3e</code></td><td>0</td><td>Xen / Incus 容器默认</td></tr>
+<tr><td><code>52:54:00</code></td><td><strong>1</strong></td><td>老 QEMU / libvirt 默认（约定俗成的 LAA）</td></tr>
+<tr><td><code>02:42:xx</code></td><td><strong>1</strong></td><td>Docker 默认（LAA）</td></tr>
+<tr><td>其它 <code>02/06/0a/0e/…/e6</code></td><td><strong>1</strong></td><td>通用 LAA：随机 / 手动 / 某虚拟化生成</td></tr>
+</tbody></table>
+<p><code>52:54:00</code>、<code>02:42</code> 虽然也是 LAA，但它们是<strong>约定俗成的固定前缀</strong>，能反推软件；而 <code>e6:3a:9c</code> 这种不属于任何已知虚拟化前缀的 LAA，只能判断「是本地管理地址」，判断不出具体是谁生成的，只能归类为「虚拟网卡、随机 MAC 或手工设置」之一。</p>
+<h2 id="5-ipv6-eui-64-yi-tiao-du-li-de-jiao-cha-zheng-ju">5. IPv6 EUI-64：一条独立的交叉证据</h2>
+<p>如果对方启用了 IPv6，邻居表和 DNS 里还会有它的 IPv6 地址。很多 Linux 默认会用 <strong>EUI-64</strong> 从 MAC 推导接口标识（IID），规则就三步：</p>
+<ol>
+<li>MAC 中间插入 <code>ff:fe</code>（补到 64 位）；</li>
+<li>翻转首字节的 U/L 位；</li>
+<li>拼到 /64 前缀后面。</li>
+</ol>
+<p>拿示例 MAC 走一遍：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">MAC:  e6 : 3a : 9c : 12 : 34 : 56
+
+第 1 步：首字节 e6 = 1110 0110，U&#x2F;L 位是 bit1(0x02)
+         e6 XOR 0x02 = e4 = 1110 0100
+
+第 2 步：中间插 ff:fe
+         e4 : 3a : 9c : ff : fe : 12 : 34 : 56
+
+第 3 步：分成 4 组
+         e43a : 9cff : fe12 : 3456
+
+链路本地：fe80::e43a:9cff:fe12:3456
+全局地址：2001:db8:1:1:e43a:9cff:fe12:3456（前缀由路由器下发）
+</code></pre>
+<p>如果邻居表里 <code>fe80::e43a:9cff:fe12:3456</code> 对应的 <code>lladdr</code> 正好是 <code>e6:3a:9c:12:34:56</code>，说明 IPv4 的 ARP 和 IPv6 的 ND 指向同一块接口，<strong>两条独立证据对上了</strong>。</p>
+<p>自己验算：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">python3 - &lt;&lt;&#x27;EOF&#x27;
+mac = &quot;e6:3a:9c:12:34:56&quot;
+b = [int(x, 16) for x in mac.split(&quot;:&quot;)]
+b[0] ^= 0x02                        # 翻转 U&#x2F;L 位
+iid = b[:3] + [0xff, 0xfe] + b[3:]  # 中间插 ff:fe
+print(&quot;:&quot;.join(f&quot;{x:02x}&quot; for x in iid))   # e4:3a:9c:ff:fe:12:34:56
+EOF
+</code></pre>
+<h3 id="zhe-tiao-zheng-ju-neng-shuo-ming-shen-me-bu-neng-shuo-ming-shen-me">这条证据能说明什么、不能说明什么</h3>
+<ul>
+<li><strong>能说明</strong>：MAC 和 IPv6 地址来自同一块接口、同一套稳定的地址配置，不是每包乱换 MAC 的流量；</li>
+<li><strong>不能说明</strong>：MAC 本身一定真实。手动设一个 MAC、再让系统按 EUI-64 生成配套地址，两边照样自洽；</li>
+<li>现代系统常用隐私地址（RFC 4941 临时地址）或 RFC 7217 稳定隐私地址，那种 IID 就<strong>不是</strong> EUI-64 了。这里能对上 EUI-64，说明该接口没开隐私扩展（服务器/虚机镜像的常见配置）；</li>
+<li>顺带一提，EUI-64 会把 MAC 直接暴露在 IPv6 地址里，这正是后来要发明隐私地址的原因。</li>
+</ul>
+<h2 id="6-ta-shi-bu-shi-xu-ni-ji-ip-neigh-bu-gou-yao-kan-bridge-fdb">6. 它是不是虚拟机？<code>ip neigh</code> 不够，要看 <code>bridge fdb</code></h2>
+<p>这是最容易误判的一步。</p>
+<h3 id="6-1-keng-ip-neigh-de-dev-bu-shi-dui-duan-jie-zai-na-ge-kou">6.1 坑：<code>ip neigh</code> 的 <code>dev</code> 不是「对端接在哪个口」</h3>
+<p>在虚拟化宿主机上，<code>ip neigh</code> 里几乎所有设备都显示 <code>dev vmbr0</code>，于是很容易得出「它们都连在同一个网桥」的错觉。实际上：</p>
+<ul>
+<li><code>dev</code> 列只是「本机从哪个接口发包出去」；</li>
+<li><code>vmbr0</code> 是一个 L2 网桥，物理网卡和所有虚机的虚拟口都挂在同一个桥上；</li>
+<li>所以虚机和外部物理机在 ARP 表里长得<strong>一模一样</strong>，这一列没有任何区分能力。</li>
+</ul>
+<h3 id="6-2-zhen-zheng-de-yi-ju-bridge-fdb-de-xue-xi-duan-kou">6.2 真正的依据：bridge fdb 的「学习端口」</h3>
+<p><code>bridge fdb show</code> 是 MAC 学习表，每行格式是 <code>MAC dev &lt;端口&gt; master &lt;桥&gt;</code>。把目标 MAC 在 <code>vmbr0</code> 上的行过滤出来，看它学在哪个端口：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash"># 只取属于 vmbr0 的条目，过滤掉其它桥的噪音
+bridge fdb show | grep -i e6:3a:9c:12:34:56 | grep &#x27;master vmbr0&#x27;
+
+# 看看 vmbr0 都有哪些成员口，区分物理口与虚拟口
+bridge link show | grep &#x27;master vmbr0&#x27;
+</code></pre>
+<p>实测对照（同一条 L2 上）：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text"># 已知某台虚机的 MAC（配置里 virtio=...）：
+d2:55:ed:a6:ad:50 dev fwpr101p0 master vmbr0   ← 虚拟口
+d2:55:ed:a6:ad:50 dev tap101i0  master fwbr101i0
+
+# 这次要查的外部设备：
+e6:3a:9c:12:34:56 dev eno1 master vmbr0        ← 物理上联口
+</code></pre>
+<p><strong>虚机的 MAC 会从 <code>tap*</code> / <code>fwpr*</code> / <code>veth*</code> 这类虚拟口学进来；外部设备的 MAC 从物理上联口（<code>eno1</code>、<code>eno8303</code> 之类）学进来。</strong> 再配合确认 <code>/etc/pve/qemu-server</code>、<code>/etc/pve/lxc</code> 里没有这个 MAC，就能排除它跑在当前这套虚拟化集群上。</p>
+<h3 id="6-3-zao-yin-wei-shen-me-yi-ge-mac-hui-chu-xian-zai-ji-shi-ge-fwbr-li">6.3 噪音：为什么一个 MAC 会出现在几十个 <code>fwbr</code> 里</h3>
+<p>如果直接 <code>bridge fdb show | grep &lt;mac&gt;</code>，会看到它同时出现在几十个 <code>fwln*</code> 端口上：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">e6:3a:9c:12:34:56 dev fwln101i0 master fwbr101i0
+e6:3a:9c:12:34:56 dev fwln102i0 master fwbr102i0
+...
+</code></pre>
+<p>这些条目的 <code>master</code> 是<strong>各个虚机自己的防火墙桥 <code>fwbr*</code></strong>，不是 <code>vmbr0</code>。原因是广播/未知单播泛洪：外部设备发的 ARP/ND 广播会被复制到每个 <code>fwpr</code> 口，每个虚机的 <code>fwbr</code> 都在自己的入端口上学习到了这个源 MAC。</p>
+<p>所以<strong>必须加 <code>grep 'master vmbr0'</code></strong>，否则会被这堆噪音带偏，误以为这个 MAC 属于一堆虚机。</p>
+<h3 id="6-4-jie-lun-de-bian-jie">6.4 结论的边界</h3>
+<ul>
+<li><strong>能证明</strong>：它不是当前这套虚拟化集群上托管的虚机/容器；</li>
+<li><strong>不能证明</strong>：它一定不是虚拟机。另一台宿主机上用桥接网络跑的虚机，从这台宿主机看来同样从物理口进来；MAC 也可以伪造；</li>
+<li>再加上它是 LAA，反而<strong>更像</strong>虚拟网卡或随机 MAC。</li>
+</ul>
+<p>要彻底定性，还得靠下一节。</p>
+<h2 id="7-ding-wei-wu-li-wei-zhi">7. 定位物理位置</h2>
+<ol>
+<li><strong>路由器 DHCP 客户端列表</strong>：看这条记录的在线接口（Wi-Fi 还是网口）、连在哪个 AP/端口——最快；</li>
+<li><strong>交换机 MAC 表</strong>：<code>show mac address-table | include e63a.9c12.3456</code>（注意有些设备用 <code>e63a.9c12.3456</code> 这种点分格式），直接定位物理端口；</li>
+<li><strong>AP 关联列表</strong>：无线设备只能这样找；</li>
+<li><strong>断电法</strong>：怀疑某台设备时关掉它，再看 ARP 是否变 <code>FAILED</code>；</li>
+<li><strong>问人</strong>：主机名像人名的时候，这一步往往比技术手段都快。</li>
+</ol>
+<h2 id="8-yi-ye-su-cha">8. 一页速查</h2>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">ping -c2 192.168.1.100                       # 是否在线
+ip neigh show 192.168.1.100                  # 拿 MAC
+dig +short -x 192.168.1.100                  # 反查主机名
+nmap -sT -Pn -p- --min-rate 3000 192.168.1.100   # 端口
+nmap -sT -Pn -sV -p22 --script ssh-hostkey 192.168.1.100  # banner + host key
+bridge fdb show | grep -i &lt;mac&gt; | grep &#x27;master vmbr0&#x27;       # 学在物理口还是虚拟口
+bridge link show | grep &#x27;master vmbr0&#x27;                      # 哪些是物理口&#x2F;虚拟口
+grep -rl &lt;mac&gt; &#x2F;etc&#x2F;pve&#x2F;qemu-server &#x2F;etc&#x2F;pve&#x2F;lxc              # 是否属于本集群虚机
+</code></pre>
+<h2 id="zong-jie">总结</h2>
+<ul>
+<li><strong>MAC 先看两位</strong>：<code>I/G</code> 判单播/组播，<code>U/L</code> 判是否 IEEE 注册。<code>U/L=1</code> 的本地管理地址查不到厂商，来源只能是虚拟机、随机 MAC 或手工设置；</li>
+<li><strong>IPv6 用 EUI-64 交叉验证</strong>：地址能不能从 MAC 推出来，能推出就是同一块接口的稳定配置，但推不出 MAC 是否真实；</li>
+<li><strong>判断虚拟机的关键是 <code>bridge fdb</code> 的端口</strong>，不是 <code>ip neigh</code> 的 <code>dev</code>；过滤时务必只取 <code>master vmbr0</code>，否则会被各虚机防火墙桥的泛洪学习记录淹没；</li>
+<li>最后一步永远绕不开物理世界：路由器 DHCP、交换机 MAC 表、AP 关联列表，或者直接问人。</li>
+</ul>
+
+      <nav>
+        <div>
+          <a href="https://blog.juzhong.asia/2026/12/docker-ce-offline-kylin-v10sp3/">&#8249; 麒麟 V10 SP3 断网安装 Docker CE：做一个能验签的一键离线包</a>
+        </div>
+        <div>
+          <a href="https://blog.juzhong.asia/2026/11/ssh-git-push-non-bare-repo/"> git push 不止推 GitHub：SSH 直推远端仓库与非 bare 的 updateInstead &#8250;</a>
+        </div>
+      </nav>
+    </article>
+
+    <div class="sblock">
+      <div class="blockdiv sticky">
+        <a class="b s150" href="#">索引</a>
+        <div>
+          <a href="#qi-yin">起因</a>
+        </div>
+        <div>
+          <a href="#1-que-ren-zai-xian-na-dao-mac">1. 确认在线，拿到 MAC</a>
+        </div>
+        <div>
+          <a href="#2-fan-cha-ming-zi">2. 反查名字</a>
+        </div>
+        <div>
+          <a href="#3-duan-kou-yu-banner">3. 端口与 banner</a>
+        </div>
+        <div>
+          <a href="#4-kan-mac-de-shen-fen-zheng-i-g-wei-yu-u-l-wei">4. 看 MAC 的「身份证」：I&#x2F;G 位与 U&#x2F;L 位</a>
+        </div>
+        <div class="hpad">
+          <a href="#4-1-di-yi-ge-zi-jie-li-cang-zhao-liang-ge-biao-zhi-wei"><small>- 4.1 第一个字节里藏着两个标志位</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#4-2-shi-li-mac-shi-shen-me-xing-zhi"><small>- 4.2 示例 MAC 是什么性质</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#4-3-shui-hui-yong-laa"><small>- 4.3 谁会用 LAA</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#4-4-chang-jian-qian-zhui-dui-zhao-zhu-yi-laa-yi-ding-shi-sui-ji"><small>- 4.4 常见前缀对照（注意 LAA ≠ 一定是随机）</small></a>
+        </div>
+        <div>
+          <a href="#5-ipv6-eui-64-yi-tiao-du-li-de-jiao-cha-zheng-ju">5. IPv6 EUI-64：一条独立的交叉证据</a>
+        </div>
+        <div class="hpad">
+          <a href="#zhe-tiao-zheng-ju-neng-shuo-ming-shen-me-bu-neng-shuo-ming-shen-me"><small>- 这条证据能说明什么、不能说明什么</small></a>
+        </div>
+        <div>
+          <a href="#6-ta-shi-bu-shi-xu-ni-ji-ip-neigh-bu-gou-yao-kan-bridge-fdb">6. 它是不是虚拟机？ip neigh 不够，要看 bridge fdb</a>
+        </div>
+        <div class="hpad">
+          <a href="#6-1-keng-ip-neigh-de-dev-bu-shi-dui-duan-jie-zai-na-ge-kou"><small>- 6.1 坑：ip neigh 的 dev 不是「对端接在哪个口」</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#6-2-zhen-zheng-de-yi-ju-bridge-fdb-de-xue-xi-duan-kou"><small>- 6.2 真正的依据：bridge fdb 的「学习端口」</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#6-3-zao-yin-wei-shen-me-yi-ge-mac-hui-chu-xian-zai-ji-shi-ge-fwbr-li"><small>- 6.3 噪音：为什么一个 MAC 会出现在几十个 fwbr 里</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#6-4-jie-lun-de-bian-jie"><small>- 6.4 结论的边界</small></a>
+        </div>
+        <div>
+          <a href="#7-ding-wei-wu-li-wei-zhi">7. 定位物理位置</a>
+        </div>
+        <div>
+          <a href="#8-yi-ye-su-cha">8. 一页速查</a>
+        </div>
+        <div>
+          <a href="#zong-jie">总结</a>
+        </div>
+      </div>
+    </div>
+  </main>
+  <footer>
+    <div class="c">
+      <nav class="tpad"><div></div></nav>
+      <p> &copy; <span id="year">2026</span> 墨雪天琊</p>
+      <p>Powered by <a href="https://www.getzola.org/" target="_blank">Zola</a> & <a href="https://github.com/jieiku/abridge/" target="_blank">Abridge</a></p>
+    </div>
+  </footer><span class="topout">
+<span class="topleft"> </span><a href="#" class="top" title="Back to Top"><i class="svgs svgh angu"></i></a>
+</span>
+</body>
+</html>
