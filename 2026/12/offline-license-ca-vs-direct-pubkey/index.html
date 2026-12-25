@@ -1,0 +1,404 @@
+
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <script src="https://blog.juzhong.asia/js/theme.min.js"></script>
+  <link rel="stylesheet" href="https://blog.juzhong.asia/abridge.css?h=11008b611808be942688" />
+  <link rel="stylesheet" href="https://blog.juzhong.asia/extra.css?h=c4e7981c56f052b93039" />
+  <meta charset="utf-8" />
+  <meta http-equiv="x-ua-compatible" content="ie=edge" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="base" content="https://blog.juzhong.asia" />
+  <meta name="HandheldFriendly" content="True" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="alternate" type="application/atom+xml" title="墨雪天琊 Atom Feed" href="https://blog.juzhong.asia/atom.xml" />
+  <meta name="robots" content="index, follow" />
+  <meta name="googlebot" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
+  <meta name="bingbot" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
+  <title>离线 License 的两种证书认证方式：单级 CA 与直接内置厂商公钥 | 墨雪天琊</title>
+  <meta name="copyright" content="墨雪天琊" />
+  <meta name="description" content="对比离线 License 两种证书认证方式，并分析 KEK 边界、CA 私钥泄漏影响与多级证书扩展。" />
+  <link rel="canonical" href="https://blog.juzhong.asia/2026/12/offline-license-ca-vs-direct-pubkey/" />
+  <meta property="og:url" content="https://blog.juzhong.asia/2026/12/offline-license-ca-vs-direct-pubkey/" />
+  <meta name="twitter:url" content="https://blog.juzhong.asia/2026/12/offline-license-ca-vs-direct-pubkey/" />
+  <meta property="og:description" content="对比离线 License 两种证书认证方式，并分析 KEK 边界、CA 私钥泄漏影响与多级证书扩展。" />
+  <meta name="twitter:description" content="对比离线 License 两种证书认证方式，并分析 KEK 边界、CA 私钥泄漏影响与多级证书扩展。" />
+  <meta property="og:title" content="离线 License 的两种证书认证方式：单级 CA 与直接内置厂商公钥 | 墨雪天琊" />
+  <meta name="twitter:title" content="离线 License 的两种证书认证方式：单级 CA 与直接内置厂商公钥 | 墨雪天琊" />
+  <meta name="twitter:card" content="summary" />
+  <meta property="og:site_name" content="墨雪天琊" />
+  <meta property="og:locale" content="zh_CN" />
+  <meta property="og:type" content="website" />
+  <meta property="og:updated_time" content="2026-12-25" />
+  <script defer src="https://talk.hyvor.com/embed/embed.js" type="module"></script>
+  <script defer src="https://blog.juzhong.asia/js/theme_button.js?h=12a31e87fcbe7a55e953"></script>
+  <script defer src="https://blog.juzhong.asia/js/email.js?h=ee3dd742e11c5014fdef"></script>
+  <script defer src="https://blog.juzhong.asia/js/codecopy.js?h=0a54f99e682443925d3a"></script>
+  <script defer src="https://blog.juzhong.asia/js/elasticlunr.min.js?h=4f648b9e42abdef9c436"></script>
+  <script defer src="https://blog.juzhong.asia/search_index.en.js?h=fbe87f0d3853a837e307"></script>
+  <script defer src="https://blog.juzhong.asia/js/searchjava.js?h=afc943710b713d57871a"></script>
+  <noscript><link rel="stylesheet" href="https://blog.juzhong.asia/nojs.css" /></noscript>
+</head>
+<body>
+  <header>
+    <nav>
+      <div><big><a href="https://blog.juzhong.asia" title="墨雪天琊">墨雪天琊</a></big></div>
+      <div>
+
+        <div>
+          <ul><li><a class="s110" href="https://blog.juzhong.asia/"> 首页 </a></li><li><a class="s110" href="https://blog.juzhong.asia/archive/"> 归档 </a></li><li><a class="s110" href="https://blog.juzhong.asia/updated/"> 最近更新 </a></li><li><a class="s110" href="https://blog.juzhong.asia/tags/"> 标签 </a></li><li><a class="s110" href="https://blog.juzhong.asia/search/"> 搜索 </a></li><li><a class="s110" href="https://blog.juzhong.asia/obsidian/"> 摘录 </a></li><li><i type="reset" id="mode" class="js svgs adjust"></i></ul>
+        </div>
+
+        <div>
+          <div>
+            <form autocomplete=off class="js" name="goSearch" id="searchbox">
+              <div class="searchd">
+                <input id="searchinput" type="text" placeholder="搜索" title="Search" />
+                <button type="submit" title="Search" class="svgs svgm search"></button>
+              </div>
+              <div class="results"><div id="suggestions"></div></div>
+            </form>
+          </div>
+        </div>
+
+      </div>
+    </nav>
+  </header>
+  <main>
+    <article>
+      <h1><a href="https://blog.juzhong.asia/2026/12/offline-license-ca-vs-direct-pubkey/">离线 License 的两种证书认证方式：单级 CA 与直接内置厂商公钥</a></h1>
+
+      <span class="s95"> <span class="rpad"></span> 十二月 25, 2026 <span class="rpad"></span> [<a href="https://blog.juzhong.asia/categories/wang-luo-yu-an-quan/">网络与安全</a>] #<a href="https://blog.juzhong.asia/tags/mi-ma-xue/">密码学</a>  #<a href="https://blog.juzhong.asia/tags/an-quan/">安全</a>  #<a href="https://blog.juzhong.asia/tags/zheng-shu/">证书</a> </span>
+
+    
+
+
+<p>很多离线交付的工具都有类似需求：</p>
+<ul>
+<li>工具运行在客户内网，不能联网请求授权服务器；</li>
+<li>按客户签发 License 证书，不同客户的证书不能混用；</li>
+<li>同一个客户可以签发多张证书，按有效期合并；</li>
+<li>证书里不能直接暴露解密密钥，需要先认证再释放密钥、解密载荷。</li>
+</ul>
+<p>实现时会遇到一个很自然的问题：<strong>一定要引入 CA 证书体系吗？能不能直接把厂商公钥内置到工具里做验签？</strong></p>
+<p>这两种方式分别是「单级 CA 证书」和「直接内置厂商公钥」。从密码学上说，它们其实是同一件事的两种包装；区别主要在证书结构、验签步骤和后续扩展性。</p>
+<h2 id="gong-tong-qian-ti-fei-dui-cheng-qian-ming">共同前提：非对称签名</h2>
+<p>无论哪种方式，核心都必须是<strong>非对称签名</strong>：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">签名私钥：只保存在厂商签发端，绝不下发
+签名公钥：内置在工具中，作为信任锚
+</code></pre>
+<p>最常用的选择是 Ed25519：密钥短、签名速度快、C/Rust/Python/Node 都有成熟实现。</p>
+<p>一个常见的错误方案是工具里内置一个对称密钥做签名校验。这样任何用户都能从二进制中提取密钥，进而伪造任意客户的证书，等于没有认证。</p>
+<p>证书的典型内容大致如下：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">format=bughunter-license-v1
+product=...
+customer_id=acme-001
+license_id=...
+issued_at=...
+not_before=...
+not_after=...
+key_alg=chacha20-poly1305
+wrapped_key=&lt;用客户 KEK 封装的 payload 密钥&gt;
+signature=&lt;对以上内容的签名&gt;
+</code></pre>
+<p>其中 <code>wrapped_key</code> 负责密钥封装，<code>signature</code> 负责证书认证。两种方案的区别就在于：<strong>谁的公钥、以什么形式来验证这个 <code>signature</code></strong>。</p>
+<h3 id="yan-qian-gong-yao-bu-neng-jie-feng-wrapped-key">验签公钥不能解封 wrapped_key</h3>
+<p>这里容易混淆的一点是：厂商公钥/CA 公钥只参与验签，<strong>不能用来解密 <code>wrapped_key</code></strong>。</p>
+<p><code>wrapped_key</code> 用的是对称密钥 <code>KEK</code>（Key Encryption Key，密钥加密密钥，也叫封装密钥 / 密钥封装密钥）。它不直接加密程序 payload，而是加密保护 payload 的密钥：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">payload_key   ：真正加密&#x2F;解密程序 payload 的密钥
+KEK_customer  ：每个客户一个，用来加密&#x2F;解密 payload_key
+wrapped_key   ：用 KEK_customer 对 payload_key 做 ChaCha20-Poly1305 封装后的密文
+</code></pre>
+<p>工具端需要同时具备两类东西：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">1. 验签公钥（CA 公钥或厂商公钥）→ 验证 license 证书的 signature
+2. 客户 KEK（内嵌在程序中）      → 解开证书里的 wrapped_key，得到 payload_key
+</code></pre>
+<p>完整顺序是：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">厂商公钥验签通过 + customer_id 匹配 + 有效期有效
+        ↓
+用内嵌的客户 KEK 解开 wrapped_key
+        ↓
+得到 payload_key → 解密 payload
+</code></pre>
+<p>也就是说，去掉 CA 只是把“验签信任锚”从 CA 证书简化成裸厂商公钥，<strong>不会省掉客户 KEK 解封这一步</strong>。</p>
+<h2 id="fang-shi-yi-dan-ji-ca-zheng-shu">方式一：单级 CA 证书</h2>
+<h3 id="qian-fa-duan-chu-shi-hua">签发端初始化</h3>
+<p>门户首次启动时生成一对 CA 密钥，并生成一张自签名 CA 证书：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">format=bughunter-ca-v1
+ca_id=bughunter-root-ca
+algorithm=ed25519
+public_key=&lt;CA 公钥 base64&gt;
+created_at=&lt;时间戳&gt;
+signature=&lt;CA 私钥对以上内容的签名&gt;
+</code></pre>
+<p>CA 私钥只保存在签发端：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">data&#x2F;secrets&#x2F;ca-private.pem   # 0600
+data&#x2F;secrets&#x2F;ca.crt           # CA 公钥证书
+</code></pre>
+<p>工具编译时把 CA 证书（或其中的公钥）内嵌到 bootstrap 中，作为信任根。</p>
+<h3 id="qian-fa-license">签发 License</h3>
+<p>给客户签发证书时，先组装证书明文，再用 CA 私钥签名：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">license_payload = 证书字段（customer_id、有效期、wrapped_key 等）
+signature       = Ed25519Sign(ca_private_key, license_payload)
+</code></pre>
+<p>之所以叫“CA 方案”，是因为这里的 CA 本质上就是一个签发证书的信任根：它用自己的私钥给下层证书签名。</p>
+<h3 id="gong-ju-duan-ren-zheng">工具端认证</h3>
+<p>工具启动时的认证流程：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">1. 读取内嵌的 CA 证书，取出 CA 公钥
+2. 解析 License 证书
+3. 用 CA 公钥验证 License 的 signature
+4. 校验 customer_id == 程序内嵌客户 ID
+5. 校验当前时间落在所有本客户证书有效期的并集内
+6. 用程序内嵌的客户 KEK 解开 wrapped_key，得到载荷密钥
+7. 解密&#x2F;解压载荷，正常启动
+</code></pre>
+<p>任一步失败都拒绝运行。对自签名 CA 证书本身还可以额外验证其自签名是否完整，但由于 CA 证书是编译进程序的，工具实际信任的仍然是其中内嵌的 CA 公钥。</p>
+<h3 id="dan-ji-ca-yu-duo-ji-ca-de-qu-bie">单级 CA 与多级 CA 的区别</h3>
+<p>上面这种方案只有一级：<strong>自签名根 CA 直接签 License 证书</strong>。</p>
+<p>如果换成标准 X.509 多级 CA，流程会变成：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">根 CA（离线） → 中间 CA → 签发 License
+工具内置根 CA 公钥 → 验证中间 CA → 验证 License
+</code></pre>
+<p>多级 CA 适合组织复杂、需要分权签发、证书吊销和标准 PKI 互操作的场景。对于“单一厂商、离线签发工具 License”这种需求，如果不改变“一把在线 CA 私钥签所有客户”的结构，多级链并不能带来本质上的密码学安全提升，反而增加证书解析和验证的复杂度。不过把中间 CA 按产品线/客户拆分后，可以限制单把私钥泄漏的影响面，见下文《扩展到多级证书》。</p>
+<h2 id="fang-shi-er-zhi-jie-nei-zhi-han-shang-gong-yao">方式二：直接内置厂商公钥</h2>
+<p>这种方式连 CA 证书这一层都省掉。</p>
+<h3 id="bian-yi-gong-ju-shi">编译工具时</h3>
+<p>构建阶段把厂商 Ed25519 签名公钥（32 字节）直接编译进工具：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">vendor-public-key = &lt;32 字节原始公钥&gt;
+</code></pre>
+<p>不需要生成或解析 CA 证书。</p>
+<h3 id="qian-fa-license-1">签发 License</h3>
+<p>签发端持有对应的厂商签名私钥，签发逻辑与 CA 方案完全一样：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">signature = Ed25519Sign(vendor_private_key, license_payload)
+</code></pre>
+<p>为了以后轮换密钥，可以在证书里保留一个 <code>key_id</code> 或 <code>issuer</code> 字段，标识用的是哪一把签名密钥。</p>
+<h3 id="gong-ju-duan-ren-zheng-1">工具端认证</h3>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">1. 取出编译进工具的厂商公钥
+2. 解析 License 证书
+3. 直接验证 signature
+4. 校验 customer_id 和有效期
+5. 解封 wrapped_key，得到载荷密钥
+6. 解密载荷并启动
+</code></pre>
+<p>没有 CA 证书解析、没有证书链验证，逻辑更直接。</p>
+<h2 id="mi-yao-qing-dan-yu-fen-bu">密钥清单与分布</h2>
+<p>两种方案需要的密钥种类几乎一致，区别只在信任根的包装形式：</p>
+<table><thead><tr><th>位置</th><th>单级 CA 方案</th><th>直接内置厂商公钥方案</th></tr></thead><tbody>
+<tr><td>客户端程序内</td><td>客户 <code>KEK_c</code> + CA 证书（内含 CA 公钥）</td><td>客户 <code>KEK_c</code> + 厂商公钥</td></tr>
+<tr><td>签发端</td><td>CA 私钥 + 客户 <code>KEK_c</code> + payload key</td><td>厂商私钥 + 客户 <code>KEK_c</code> + payload key</td></tr>
+<tr><td>每张客户证书</td><td><code>wrapped_key</code>（用 <code>KEK_c</code> 封装 payload key）+ 签名</td><td><code>wrapped_key</code> + 签名</td></tr>
+</tbody></table>
+<p>几点值得注意：</p>
+<ul>
+<li>CA 证书本身不是秘密，里面只有公钥和元数据；真正需要保护的是 CA 私钥。</li>
+<li>单级自签名 CA 的私钥和直接厂商公钥方案里的厂商私钥本质上是同一种东西——一把 Ed25519 签名私钥。</li>
+<li>客户端两种方案都需要持有客户 <code>KEK_c</code>，只是“信任根”表现为一张 CA 证书还是一段 32 字节公钥。</li>
+<li>如果是多级 CA（离线根 CA → 中间 CA → license），才会额外多出根 CA、中间 CA 的证书链和验证逻辑。</li>
+</ul>
+<h2 id="liang-chong-fang-shi-dui-bi">两种方式对比</h2>
+<table><thead><tr><th>维度</th><th>单级 CA 证书</th><th>直接内置厂商公钥</th></tr></thead><tbody>
+<tr><td>信任锚</td><td>CA 证书 / CA 公钥</td><td>厂商公钥</td></tr>
+<tr><td>证书链</td><td>形式上有一级自签名 CA</td><td>无链，直接签名</td></tr>
+<tr><td>验签步骤</td><td>取 CA 公钥 → 验证 License</td><td>取内置公钥 → 验证 License</td></tr>
+<tr><td>证书内容</td><td>可以有 <code>ca_id</code>、签发者信息</td><td>可以有 <code>key_id</code> 等标识</td></tr>
+<tr><td>私钥保护</td><td>必须保密</td><td>必须保密</td></tr>
+<tr><td>密钥轮换</td><td>可借 CA 结构做过渡/多签发者</td><td>需要内置多个公钥或重新编译</td></tr>
+<tr><td>多级授权/吊销</td><td>更容易扩展到中间 CA、CRL</td><td>需要自己设计扩展字段</td></tr>
+<tr><td>实现复杂度</td><td>多一层 CA 证书格式与生成逻辑</td><td>更简单</td></tr>
+<tr><td>实际安全性</td><td>取决于私钥保护，而非“CA”这个名字</td><td>与 CA 方案等价</td></tr>
+</tbody></table>
+<h2 id="guan-jian-jie-lun-an-quan-xing-lai-zi-si-yao-bao-hu-bu-lai-zi-ca-biao-qian">关键结论：安全性来自私钥保护，不来自 CA 标签</h2>
+<p>需要强调一点：如果 CA 是自签名的、并且 CA 公钥直接内嵌在工具里，那么它和“直接内置厂商公钥”在安全模型上是等价的。</p>
+<ul>
+<li>攻击者是否容易伪造证书，取决于<strong>签名私钥是否泄露</strong>；</li>
+<li>CA 证书本身是公开信息，放在仓库或二进制里都不算泄密；</li>
+<li>把自签名证书叫 “CA” 并不会自动提高安全性。</li>
+</ul>
+<h3 id="ca-si-yao-xie-lou-huo-diu-shi-shi-hui-fa-sheng-shen-me">CA 私钥泄漏或丢失时会发生什么</h3>
+<p>在单级 CA 方案中，CA 私钥就是唯一的厂商签发私钥，是全局单点信任根。泄漏后的影响按同时泄漏的材料区分：</p>
+<table><thead><tr><th>泄漏材料</th><th>攻击者能做什么</th><th>不能做什么</th></tr></thead><tbody>
+<tr><td>仅 CA 私钥</td><td>伪造任意 <code>customer_id</code>、任意有效期的证书签名；拿已有证书里的 <code>wrapped_key</code> 重签延长同客户有效期</td><td>没有客户 KEK 和 payload key 时，不能凭空生成针对其他客户的 <code>wrapped_key</code></td></tr>
+<tr><td>CA 私钥 + 某客户已有证书</td><td>复用该证书的 <code>wrapped_key</code>，为该客户续期或伪造新证书</td><td>仍解不开其他客户 KEK 封装的数据</td></tr>
+<tr><td>CA 私钥 + 数据库中的客户 KEK / payload key</td><td>为任意客户签发有效证书并解封载荷，全量沦陷</td><td>—</td></tr>
+</tbody></table>
+<p>因此 CA 私钥泄漏不会自动等于“所有 payload 明文泄露”，但会破坏所有客户证书的真实性与有效期约束，影响面远大于单个客户 KEK 泄漏。另外：</p>
+<ul>
+<li><strong>CA 私钥丢失</strong>不等于泄漏：已签发证书在有效期内仍可验证，但无法再让旧程序接受新证书，因为旧程序只信任旧 CA 公钥。数据库里的 KEK 仍能保护 payload 的机密性，但不能替代 CA 完成签发信任；恢复只能换 CA 并重新编译/交付内嵌新 CA 公钥的程序，或改用每客户 KEK 的 HMAC 认证模式。</li>
+<li><strong>GPG 加密备份的边界</strong>：把 CA 私钥用 GPG 对称加密后放进仓库只能作为离线备份。仓库和口令同时泄漏时 CA 私钥仍然泄漏；而且重新加密不会清除 git 历史中的旧密文，旧口令仍能解开历史版本。</li>
+<li>真正降低风险的做法是缩小在线私钥的权限与影响面：根 CA 离线保管/HSM，服务器只持中间 CA 私钥，或使用受限签名服务；并按客户/产品线拆分中间 CA。</li>
+</ul>
+<p>真正的区别在于管理和扩展，尤其是<strong>存在多个签发主体</strong>时：</p>
+<h3 id="ca-de-you-shi-chang-jing-duo-ge-qian-fa-zhu-ti-gong-yong-tong-yi-xin-ren-gen">CA 的优势场景：多个签发主体共用同一信任根</h3>
+<p>假设同一个客户端程序要接受多条产品线、多个区域、多个经销商各自签发的 License。如果不用 CA，客户端要么内置多把厂商公钥，要么每增加一个签发者就重新发版。</p>
+<p>有 CA 时可以是：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">根 CA 公钥（客户端内置一次）
+  ├─ 产品线 A 中间 CA → 签发 A 的 License
+  ├─ 产品线 B 中间 CA → 签发 B 的 License
+  └─ 渠道 C 中间 CA   → 签发 C 的 License
+</code></pre>
+<p>客户端只需要内置根 CA 公钥，就能验证所有下级 CA 签发的证书；新增签发主体时用根 CA 给新的中间 CA 签一张证书即可，客户端不用更新。</p>
+<p>此外 CA/PKI 结构还便于：</p>
+<ul>
+<li>根 CA 私钥离线保管，日常只在线使用中间 CA；</li>
+<li>某个中间 CA 泄露时不再信任该中间 CA；</li>
+<li>接入标准 X.509、CRL/OCSP 等现有基础设施。</li>
+</ul>
+<p>但要注意：<strong>CA 的优势来自“多个签发者/证书链管理”，不是来自客户端是否相同，也不是来自“CA”这个名字</strong>。只有一个厂商、一把签名私钥时，哪怕客户端都一样，直接内置厂商公钥仍然更简单。</p>
+<ul>
+<li>想保留“签发者/证书链/未来中间 CA”的概念，用单级 CA 证书更直观；</li>
+<li>只服务单一厂商离线 License，直接内置厂商公钥更简洁；</li>
+<li>有多个签发主体、需要统一信任根、分层轮换或 PKI 互操作时，CA（尤其是多级 CA）才开始有实际优势。</li>
+</ul>
+<h2 id="kuo-zhan-dao-duo-ji-zheng-shu">扩展到多级证书</h2>
+<p>当前单级 CA 方案可以比较自然地扩展成多级证书：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">Root CA（离线保存，客户端内置其公钥）
+  └── Intermediate CA（在线，按产品线&#x2F;环境&#x2F;客户划分）
+        └── License 证书（customer_id + 有效期 + wrapped_key）
+</code></pre>
+<p>不改的部分：</p>
+<ul>
+<li>Ed25519 签名算法；</li>
+<li><code>wrapped_key</code>、客户 KEK、payload key 的加解密模型；</li>
+<li><code>customer_id</code> 匹配与多证书有效期并集合并逻辑；</li>
+<li>客户端仍只需要内嵌 Root CA 公钥作为最终信任锚。</li>
+</ul>
+<p>需要改的部分：</p>
+<ol>
+<li><strong>证书格式区分 CA 与 License</strong>：CA 证书需要带 <code>public_key</code>、<code>role</code>（root/intermediate）、<code>path_len</code>、起止时间、<code>issuer_key_id</code>；License 证书带 <code>issuer_key_id</code>，并把中间 CA 证书链一起打包成证书链。</li>
+<li><strong>客户端链式验签</strong>：从 License 证书沿着证书链逐级验证到内置 Root CA 公钥，同时校验每一级的 <code>role</code>、<code>path_len</code>、有效期和签发者匹配，禁止用 License 证书继续签发下级 CA。</li>
+<li><strong>签发端 CA 层级管理</strong>：门户数据库增加 CA 记录（父 CA、角色、公私钥、路径深度、有效期、状态）；Root CA 私钥离线，门户只持有 Intermediate CA 私钥签发 License，并在证书下发时附带中间证书链。</li>
+</ol>
+<p>要缩小 CA 私钥泄漏影响面，可以做成“一产品线一张中间 CA”甚至“一客户一张中间 CA”：某张中间 CA 私钥泄漏，只影响它负责的子树，其他客户仍由各自的中间 CA 保护。但离线环境有一个现实限制：旧客户端只信任 Root CA，只要旧证书链还能验到 Root CA，旧客户端仍会接受泄漏的旧中间 CA 新签的证书。缓解方式包括给中间 CA 设短有效期、在客户端更新时内置允许的中间 CA <code>key_id</code> 或吊销名单；要即时吊销，通常仍需更新客户端或引入联网机制。</p>
+<h2 id="yu-mi-yao-feng-zhuang-de-guan-xi">与密钥封装的关系</h2>
+<p>签名解决的是“这张证书是不是我们签发的、有没有被篡改”；证书中通常还会包含加密后的载荷密钥：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">payload_key：用于加密程序内嵌 payload
+KEK：每个客户一个，用来封装 payload_key
+wrapped_key = ChaCha20Poly1305(KEK, nonce, payload_key)
+</code></pre>
+<p>工具端在验证签名、客户 ID、有效期全部通过之后，才用自己内嵌的客户 KEK 解开 <code>wrapped_key</code>，得到 <code>payload_key</code>：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">签名校验通过 → 解封 wrapped_key → 得到 payload_key → 解密 payload
+</code></pre>
+<p>因此证书认证和密钥释放通常是两个层次：</p>
+<ol>
+<li><strong>认证层</strong>：CA 公钥或厂商公钥验签，确认证书可信；</li>
+<li><strong>隔离层</strong>：<code>customer_id</code> 匹配 + 每客户独立 KEK，确保不同客户的证书和程序不能交叉使用。</li>
+</ol>
+<h2 id="nei-qian-kek-de-bian-jie-yu-wei-hu">内嵌 KEK 的边界与维护</h2>
+<p>客户 KEK 内嵌在客户端程序里时，需要明确它的能力边界：</p>
+<ul>
+<li><strong>可以被提取</strong>：程序离线运行就必然要在某处持有或恢复解密密钥，逆向或内存 dump 都能拿到。无论放常量、拆分还是混淆，只能提高成本，不能做到密码学意义上的不可提取。</li>
+<li><strong>对跨客户误用有效</strong>：A 的证书里 <code>wrapped_key</code> 用 <code>KEK_A</code> 封装，B 的程序只有 <code>KEK_B</code>，即使改了 <code>customer_id</code> 校验也解封失败。</li>
+<li><strong>对主动破解有限</strong>：客户修改二进制、跳过有效期校验等行为无法靠这种方案阻止，它保证的是正常流程下的授权控制与客户隔离，不是 DRM，也不是防破解。</li>
+<li><strong>维护上要保证 KEK 稳定</strong>：同一客户所有已交付程序和证书共用同一个 KEK；KEK 变化后旧程序与新证书会失配，需要重新 patch 程序并重签证书，或者引入 <code>key_id</code> 和多个 wrapped_key 做兼容。</li>
+<li><strong>数据库要保存并备份每个客户的 KEK</strong>：签发证书时可随时取用；同时要保证编译模板使用的默认 demo KEK、证书签发和程序 patch 的一致性，最好由交付门户统一生成并自动校验。</li>
+<li><strong>同一证书跨多次编译有效的前提</strong>：payload 密钥需要保持稳定；如果每次编译使用不同的 payload key，同一张证书就无法同时解开多个版本，需要证书携带多个版本的 wrapped_key 或按版本分别签发。</li>
+</ul>
+<h3 id="gong-cheng-luo-di-mo-ren-demo-zheng-shu-bian-yi-qian-fa-shi-patch-cheng-xu">工程落地：默认 demo 证书编译 + 签发时 patch 程序</h3>
+<p>交付门户里可以把上面的模型落地为“编译用默认证书，签发时按客户 patch”：</p>
+<ol>
+<li>编译程序时默认使用 <code>demo</code> 客户（默认证书/默认 demo KEK），程序内预留两处可 patch 槽位：客户 ID 槽（默认 <code>demo</code>）和 KEK 槽（默认填 demo 客户的 KEK）。</li>
+<li>门户上传已编译程序模板时校验两个槽位的默认值是否与当前 demo 客户一致，并要求模板中标记唯一，避免模板和默认证书不匹配。</li>
+<li>创建 License 时输入客户 ID 与程序版本：门户从数据库读取该客户独立的 32 字节 KEK，用 KEK 封装全局 payload key 并由 CA 签名生成 <code>.lic</code>；同时把该程序版本中的客户 ID 槽与 KEK 槽替换为目标客户，输出对应的交付程序。</li>
+<li>同一客户后续可随时签发多张证书，有效期按区间并集合并；每张证书的 nonce 不同，但解出的客户 KEK 和 payload key 相同。客户 KEK 必须由数据库持久化并备份，否则无法再签发与已交付程序匹配的新证书。</li>
+</ol>
+<h2 id="xuan-xing-jian-yi">选型建议</h2>
+<ul>
+<li><strong>单一厂商、离线签发、工具内置信任锚</strong>：直接内置厂商公钥是最小可用方案，逻辑少、出错面小。</li>
+<li><strong>希望保留签发者标识、为未来多签发主体/轮换做准备</strong>：用单级自签 CA 证书，但不必上多级 X.509 链。</li>
+<li><strong>组织内有多个团队/产品线分别签发、需要吊销或标准 PKI 生态</strong>：再考虑完整 CA 层级。</li>
+<li><strong>需要防止客户绕过有效期或提取密钥</strong>：纯离线内嵌 KEK 方案做不到，只能考虑硬件绑定（TPM/加密狗）或联网授权。</li>
+<li><strong>希望限制单把签名私钥泄漏的影响面</strong>：考虑按客户/产品线拆分的多级 CA（Root 离线、Intermediate 在线）或每客户 KEK 的 HMAC 认证；离线环境要接受旧客户端无法即时吊销旧中间 CA 的限制。</li>
+</ul>
+<p>另外，离线客户端本身都有共同边界：用户拥有二进制，理论上可以修改验证逻辑或替换公钥，因此这类方案主要保证正常使用流程下的授权控制与客户隔离，不是 DRM。签名私钥、客户 KEK 和载荷密钥的持久化备份与权限控制，往往比选择 CA 还是直接公钥更重要。</p>
+
+      <nav>
+        <div>
+        </div>
+        <div>
+          <a href="https://blog.juzhong.asia/2026/12/serial-console-tty-troubleshooting/"> Linux 串口 Console 与 TTY 排错笔记：从 UEFI、GRUB 到 tty0 和 vcs &#8250;</a>
+        </div>
+      </nav>
+    </article>
+
+    <div class="sblock">
+      <div class="blockdiv sticky">
+        <a class="b s150" href="#">索引</a>
+        <div>
+          <a href="#gong-tong-qian-ti-fei-dui-cheng-qian-ming">共同前提：非对称签名</a>
+        </div>
+        <div class="hpad">
+          <a href="#yan-qian-gong-yao-bu-neng-jie-feng-wrapped-key"><small>- 验签公钥不能解封 wrapped_key</small></a>
+        </div>
+        <div>
+          <a href="#fang-shi-yi-dan-ji-ca-zheng-shu">方式一：单级 CA 证书</a>
+        </div>
+        <div class="hpad">
+          <a href="#qian-fa-duan-chu-shi-hua"><small>- 签发端初始化</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#qian-fa-license"><small>- 签发 License</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#gong-ju-duan-ren-zheng"><small>- 工具端认证</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#dan-ji-ca-yu-duo-ji-ca-de-qu-bie"><small>- 单级 CA 与多级 CA 的区别</small></a>
+        </div>
+        <div>
+          <a href="#fang-shi-er-zhi-jie-nei-zhi-han-shang-gong-yao">方式二：直接内置厂商公钥</a>
+        </div>
+        <div class="hpad">
+          <a href="#bian-yi-gong-ju-shi"><small>- 编译工具时</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#qian-fa-license-1"><small>- 签发 License</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#gong-ju-duan-ren-zheng-1"><small>- 工具端认证</small></a>
+        </div>
+        <div>
+          <a href="#mi-yao-qing-dan-yu-fen-bu">密钥清单与分布</a>
+        </div>
+        <div>
+          <a href="#liang-chong-fang-shi-dui-bi">两种方式对比</a>
+        </div>
+        <div>
+          <a href="#guan-jian-jie-lun-an-quan-xing-lai-zi-si-yao-bao-hu-bu-lai-zi-ca-biao-qian">关键结论：安全性来自私钥保护，不来自 CA 标签</a>
+        </div>
+        <div class="hpad">
+          <a href="#ca-si-yao-xie-lou-huo-diu-shi-shi-hui-fa-sheng-shen-me"><small>- CA 私钥泄漏或丢失时会发生什么</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#ca-de-you-shi-chang-jing-duo-ge-qian-fa-zhu-ti-gong-yong-tong-yi-xin-ren-gen"><small>- CA 的优势场景：多个签发主体共用同一信任根</small></a>
+        </div>
+        <div>
+          <a href="#kuo-zhan-dao-duo-ji-zheng-shu">扩展到多级证书</a>
+        </div>
+        <div>
+          <a href="#yu-mi-yao-feng-zhuang-de-guan-xi">与密钥封装的关系</a>
+        </div>
+        <div>
+          <a href="#nei-qian-kek-de-bian-jie-yu-wei-hu">内嵌 KEK 的边界与维护</a>
+        </div>
+        <div class="hpad">
+          <a href="#gong-cheng-luo-di-mo-ren-demo-zheng-shu-bian-yi-qian-fa-shi-patch-cheng-xu"><small>- 工程落地：默认 demo 证书编译 + 签发时 patch 程序</small></a>
+        </div>
+        <div>
+          <a href="#xuan-xing-jian-yi">选型建议</a>
+        </div>
+      </div>
+    </div>
+  </main>
+  <footer>
+    <div class="c">
+      <nav class="tpad"><div></div></nav>
+      <p> &copy; <span id="year">2026</span> 墨雪天琊</p>
+      <p>Powered by <a href="https://www.getzola.org/" target="_blank">Zola</a> & <a href="https://github.com/jieiku/abridge/" target="_blank">Abridge</a></p>
+    </div>
+  </footer><span class="topout">
+<span class="topleft"> </span><a href="#" class="top" title="Back to Top"><i class="svgs svgh angu"></i></a>
+</span>
+</body>
+</html>

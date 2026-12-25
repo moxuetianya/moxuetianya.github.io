@@ -1,0 +1,333 @@
+
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <script src="https://blog.juzhong.asia/js/theme.min.js"></script>
+  <link rel="stylesheet" href="https://blog.juzhong.asia/abridge.css?h=11008b611808be942688" />
+  <link rel="stylesheet" href="https://blog.juzhong.asia/extra.css?h=c4e7981c56f052b93039" />
+  <meta charset="utf-8" />
+  <meta http-equiv="x-ua-compatible" content="ie=edge" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="base" content="https://blog.juzhong.asia" />
+  <meta name="HandheldFriendly" content="True" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="alternate" type="application/atom+xml" title="墨雪天琊 Atom Feed" href="https://blog.juzhong.asia/atom.xml" />
+  <meta name="robots" content="index, follow" />
+  <meta name="googlebot" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
+  <meta name="bingbot" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
+  <title>Proxmox VE 给 AI agent 的最小权限：RBAC、API token 与 pool | 墨雪天琊</title>
+  <meta name="copyright" content="墨雪天琊" />
+  <meta name="description" content="给 AI agent 开 Proxmox VE 权限：为什么不能给 sudo qm，怎么用 RBAC + API token + pool 圈范围，以及三个反直觉的坑。" />
+  <link rel="canonical" href="https://blog.juzhong.asia/2026/12/pve-agent-rbac-minimum-privilege/" />
+  <meta property="og:url" content="https://blog.juzhong.asia/2026/12/pve-agent-rbac-minimum-privilege/" />
+  <meta name="twitter:url" content="https://blog.juzhong.asia/2026/12/pve-agent-rbac-minimum-privilege/" />
+  <meta property="og:description" content="给 AI agent 开 Proxmox VE 权限：为什么不能给 sudo qm，怎么用 RBAC + API token + pool 圈范围，以及三个反直觉的坑。" />
+  <meta name="twitter:description" content="给 AI agent 开 Proxmox VE 权限：为什么不能给 sudo qm，怎么用 RBAC + API token + pool 圈范围，以及三个反直觉的坑。" />
+  <meta property="og:title" content="Proxmox VE 给 AI agent 的最小权限：RBAC、API token 与 pool | 墨雪天琊" />
+  <meta name="twitter:title" content="Proxmox VE 给 AI agent 的最小权限：RBAC、API token 与 pool | 墨雪天琊" />
+  <meta name="twitter:card" content="summary" />
+  <meta property="og:site_name" content="墨雪天琊" />
+  <meta property="og:locale" content="zh_CN" />
+  <meta property="og:type" content="website" />
+  <meta property="og:updated_time" content="2026-12-09" />
+  <script defer src="https://talk.hyvor.com/embed/embed.js" type="module"></script>
+  <script defer src="https://blog.juzhong.asia/js/theme_button.js?h=12a31e87fcbe7a55e953"></script>
+  <script defer src="https://blog.juzhong.asia/js/email.js?h=ee3dd742e11c5014fdef"></script>
+  <script defer src="https://blog.juzhong.asia/js/codecopy.js?h=0a54f99e682443925d3a"></script>
+  <script defer src="https://blog.juzhong.asia/js/elasticlunr.min.js?h=4f648b9e42abdef9c436"></script>
+  <script defer src="https://blog.juzhong.asia/search_index.en.js?h=fbe87f0d3853a837e307"></script>
+  <script defer src="https://blog.juzhong.asia/js/searchjava.js?h=afc943710b713d57871a"></script>
+  <noscript><link rel="stylesheet" href="https://blog.juzhong.asia/nojs.css" /></noscript>
+</head>
+<body>
+  <header>
+    <nav>
+      <div><big><a href="https://blog.juzhong.asia" title="墨雪天琊">墨雪天琊</a></big></div>
+      <div>
+
+        <div>
+          <ul><li><a class="s110" href="https://blog.juzhong.asia/"> 首页 </a></li><li><a class="s110" href="https://blog.juzhong.asia/archive/"> 归档 </a></li><li><a class="s110" href="https://blog.juzhong.asia/updated/"> 最近更新 </a></li><li><a class="s110" href="https://blog.juzhong.asia/tags/"> 标签 </a></li><li><a class="s110" href="https://blog.juzhong.asia/search/"> 搜索 </a></li><li><a class="s110" href="https://blog.juzhong.asia/obsidian/"> 摘录 </a></li><li><i type="reset" id="mode" class="js svgs adjust"></i></ul>
+        </div>
+
+        <div>
+          <div>
+            <form autocomplete=off class="js" name="goSearch" id="searchbox">
+              <div class="searchd">
+                <input id="searchinput" type="text" placeholder="搜索" title="Search" />
+                <button type="submit" title="Search" class="svgs svgm search"></button>
+              </div>
+              <div class="results"><div id="suggestions"></div></div>
+            </form>
+          </div>
+        </div>
+
+      </div>
+    </nav>
+  </header>
+  <main>
+    <article>
+      <h1><a href="https://blog.juzhong.asia/2026/12/pve-agent-rbac-minimum-privilege/">Proxmox VE 给 AI agent 的最小权限：RBAC、API token 与 pool</a></h1>
+
+      <span class="s95"> <span class="rpad"></span> 十二月 09, 2026 <span class="rpad"></span> [<a href="https://blog.juzhong.asia/categories/xu-ni-hua-yu-rong-qi/">虚拟化与容器</a>] #<a href="https://blog.juzhong.asia/tags/xu-ni-hua/">虚拟化</a>  #<a href="https://blog.juzhong.asia/tags/an-quan/">安全</a>  #<a href="https://blog.juzhong.asia/tags/agent/">agent</a> </span>
+
+    
+
+
+<h2 id="xu-qiu-rang-agent-neng-pai-cha-xu-ni-ji-dan-bu-neng-peng-dao-su-zhu-ji">需求：让 agent 能排查虚拟机，但不能碰到宿主机</h2>
+<p>我给一个跑在 PVE 宿主机上的 AI agent 定了几个必须满足的条件：</p>
+<ul>
+<li>能看指定虚拟机的状态、配置、任务历史；</li>
+<li>能开机、关机、重启、打快照；</li>
+<li>出问题时能看控制台（比如卡在 GRUB）；</li>
+<li><strong>不能</strong>改虚拟机配置、不能删机、不能碰宿主机、不能操作别人的虚拟机。</li>
+</ul>
+<p>第一反应是「给个 <code>sudo qm</code> 不就完了」。这条路其实等于把 root 交出去。</p>
+<h2 id="wei-shen-me-bu-neng-zhi-jie-gei-sudo-qm">为什么不能直接给 <code>sudo qm</code></h2>
+<p><code>qm</code> 不是一个"操作虚拟机的安全小工具"，它是 root 视角的等价物：</p>
+<table><thead><tr><th>子命令</th><th>后果</th></tr></thead><tbody>
+<tr><td><code>qm set &lt;id&gt; --args ...</code> / <code>--hookscript ...</code></td><td><code>--args</code> 直接往 QEMU 命令行塞参数；<code>--hookscript</code> 会在虚拟机开机时以 root 执行任意脚本 → <strong>宿主 root</strong></td></tr>
+<tr><td><code>qm monitor &lt;id&gt;</code></td><td>QMP 全能：<code>screendump</code> 能往任意 root 路径写文件，<code>drive_add</code> 能把宿主文件挂给 guest 读</td></tr>
+<tr><td><code>qm agent &lt;id&gt; exec</code></td><td>guest 内 root</td></tr>
+<tr><td><code>qm importdisk</code> / <code>qm restore</code></td><td>覆盖虚拟机磁盘</td></tr>
+<tr><td><code>qm destroy</code></td><td>删机</td></tr>
+<tr><td><code>qm terminal</code> / <code>qm sendkey</code></td><td>直接驱动 guest 的 BIOS/GRUB 控制台</td></tr>
+</tbody></table>
+<p>而且 PVE 的命令行工具（<code>qm</code>、<code>pct</code>、<code>pvesh</code>、<code>pvesm</code>、<code>pveum</code>）<strong>内部固定以 <code>root@pam</code> 身份做权限判断</strong>，根本不走 ACL。非 root 用户直接跑 <code>qm</code> 会撞在文件权限上：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">$ &#x2F;usr&#x2F;sbin&#x2F;qm list
+ipcc_send_rec[1] failed: Unknown error -1
+...
+$ &#x2F;usr&#x2F;bin&#x2F;pvesh get &#x2F;version
+Unable to load access control list: Unknown error -1
+</code></pre>
+<p><code>pvesh</code> 长得像 REST API 客户端，但它连的是本机 IPC、同样要 root，<strong>一样绕开 RBAC</strong>。所以"给 agent 命令行"和"给 agent 权限模型"在 PVE 里是两条路，只能选一条。</p>
+<p>我选的是<strong>只给 REST API</strong>。PVE 的权限模型恰好够用。</p>
+<h2 id="pve-quan-xian-mo-xing-su-lan">PVE 权限模型速览</h2>
+<p>几个容易混淆的概念，先摆清楚：</p>
+<ul>
+<li><strong>realm = 认证后端</strong>，只回答"你是谁"：<code>pam</code>（系统账号，<code>root@pam</code> 就是 <code>/etc/passwd</code> 的 root）、<code>pve</code>（PVE 自建账号，密码 hash 在 <code>/etc/pve/priv/shadow.cfg</code>，实测是 <code>$5$</code> 的 crypt）、<code>ad</code> / <code>ldap</code> / <code>openid</code>。</li>
+<li><strong>授权数据是纯文本</strong>：<code>/etc/pve/user.cfg</code>（<code>0640 root:www-data</code>）里是 <code>user:</code> / <code>group:</code> / <code>role:</code> / <code>acl:</code> / <code>token:</code> / <code>pool:</code> 行。<code>/etc/pve</code> 是 pmxcfs（FUSE 集群文件系统），物理后端是 sqlite <code>/var/lib/pve-cluster/config.db</code> —— <strong>sqlite 只是这个文件系统的存储层，不是被 SQL 查询的权限库</strong>，鉴权是读文本后在内存算。</li>
+<li><strong>ACL 按路径前缀匹配并默认向下继承</strong>（propagate）。路径就是资源树：<code>/</code>、<code>/vms/&lt;id&gt;</code>、<code>/nodes/&lt;node&gt;</code>、<code>/storage/&lt;id&gt;</code>、<code>/pool/&lt;pool&gt;</code>。<code>root@pam</code> 是硬编码超管，不受 ACL 约束。</li>
+<li><strong>token</strong> 是给程序用的凭据：<code>PVEAPIToken=user@realm!tokenid=secret</code>，可以单独吊销，Task 日志里能看出是哪个 token 干的。</li>
+</ul>
+<p>来看一眼实际配置长什么样：</p>
+<pre><code>user:agent@pve:1:0::::AI agent (token only)::
+token:agent@pve!debug:0:0::
+acl:1:&#x2F;pool&#x2F;agent-lab:agent@pve:AgentAudit,AgentPower,AgentSnap:
+acl:1:&#x2F;nodes:agent@pve:AgentNodeRO:
+</code></pre>
+<h2 id="san-ge-fan-zhi-jue-de-dian-yuan-ma-shi-ce">三个反直觉的点（源码 + 实测）</h2>
+<h3 id="1-privsep-1-de-token-quan-xian-yong-hu-quan-xian-token-quan-xian">1. <code>privsep=1</code> 的 token 权限 = 用户权限 ∩ token 权限</h3>
+<p>PVE 文档说 token 可以"进一步限制权限"，但具体语义是<strong>交集</strong>。<code>RPCEnvironment::compile_acl_path</code> 末尾有这么一段：</p>
+<pre data-lang="perl" class="language-perl "><code class="language-perl" data-lang="perl"># intersect user and token permissions
+if ($username &amp;&amp; $username ne &#x27;root@pam&#x27;) {
+    my $user_privs = $cache-&gt;{$username}-&gt;{privs}-&gt;{$path};
+    my $filtered_privs = [ grep { defined($user_privs-&gt;{$_}) } keys %$privs ];
+    $privs = { map { $_ =&gt; $user_privs-&gt;{$_} &amp;&amp; $privs-&gt;{$_} } @$filtered_privs };
+}
+</code></pre>
+<p>也就是说：<strong>只给 token 挂 ACL、用户本身没有任何权限时，交集为空，所有请求 403</strong>。我第一次就是这么配的，结果是连只读都拿不到：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">$ curl -sk -H &quot;Authorization: $TOK&quot; ...&#x2F;qemu&#x2F;101&#x2F;status&#x2F;current
+{&quot;message&quot;:&quot;Permission check failed (&#x2F;vms&#x2F;101, VM.Audit)\n&quot;,&quot;data&quot;:null}
+</code></pre>
+<p>两个解法：要么 <code>privsep=0</code>（token 完全继承用户权限，ACL 只挂用户），要么用户和 token 两边都给。因为这个账号没有密码、只能靠 token 登录，我选了前者，配置更省事。</p>
+<h3 id="2-pool-shang-de-quan-xian-que-shi-hui-ji-cheng-dao-chi-nei-vm">2. pool 上的权限确实会继承到池内 VM</h3>
+<p>同一个函数里还有一段：把 <code>/pool/&lt;pool&gt;</code> 上的角色展开到 <code>/vms/&lt;vmid&gt;</code>：</p>
+<pre data-lang="perl" class="language-perl "><code class="language-perl" data-lang="perl">foreach my $vmid (keys %{$d-&gt;{vms}}) {
+    for my $role (keys %$pool_roles) {
+        $data-&gt;{poolroles}-&gt;{&quot;&#x2F;vms&#x2F;$vmid&quot;}-&gt;{$role} = 1;
+    }
+}
+</code></pre>
+<p>所以 ACL 挂在 pool 上，池内每台 VM 都会继承。用 <code>pveum user permissions</code> 能直接看到（<code>(*)</code> 表示该行 ACL 带 propagate；从池继承来的那几行不显示 <code>(*)</code>）：</p>
+<pre><code>│ &#x2F;pool&#x2F;agent-lab │ VM.Audit (*) &#x2F; VM.PowerMgmt (*) &#x2F; ... │
+│ &#x2F;vms&#x2F;101        │ VM.Audit     &#x2F; VM.PowerMgmt     &#x2F; ... │   ← 池继承
+</code></pre>
+<p><strong>运维上的价值</strong>：给谁什么权限，靠"把 VM 放进/移出池"来控制，不用逐台写 ACL；而池成员只有你有 <code>Pool.Allocate</code> 才能改。</p>
+<h3 id="3-pveum-pool-modify-vms-zhi-jia-bu-shan">3. <code>pveum pool modify --vms</code> 只加不删</h3>
+<p>想把一台 VM 移出池时：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">$ pveum pool modify agent-lab --vms &quot;&quot;
+# 没有任何效果，成员还在
+
+$ pveum pool modify agent-lab --vms 101
+update pools failed: VM 101 is already a pool member
+</code></pre>
+<p>真正能移除的写法是 API 的 <code>delete</code> 参数：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">$ pvesh set &#x2F;pools&#x2F;agent-lab -vms 101 -delete 1
+$ grep &#x27;^pool:&#x27; &#x2F;etc&#x2F;pve&#x2F;user.cfg
+pool:agent-lab:AI agent debug pool:::
+</code></pre>
+<h2 id="duan-dian-quan-xian-dui-zhao-cong-yuan-ma-ba-de">端点 → 权限对照（从源码扒的）</h2>
+<p>配角色时最需要这张表：</p>
+<table><thead><tr><th>端点</th><th>需要的权限</th><th>风险</th></tr></thead><tbody>
+<tr><td><code>config</code> / <code>status(current)</code> / <code>rrddata</code> / <code>pending</code> / <code>snapshot(list)</code></td><td><code>VM.Audit</code></td><td>只读</td></tr>
+<tr><td>`status/start</td><td>stop</td><td>shutdown</td></tr>
+<tr><td><code>vncproxy</code> / <code>vncwebsocket</code> / <code>termproxy</code> / <code>sendkey</code></td><td><code>VM.Console</code></td><td><strong>guest 内 root</strong>（键盘是双向的，没有"只读控制台"）</td></tr>
+<tr><td><code>monitor</code></td><td><code>VM.Monitor</code></td><td><strong>宿主 root 逃逸</strong></td></tr>
+<tr><td><code>agent/exec</code> / <code>file-read</code> / <code>file-write</code> / <code>set-user-password</code></td><td><code>VM.Monitor</code></td><td>同上</td></tr>
+<tr><td><code>destroy</code> / <code>template</code></td><td><code>VM.Allocate</code></td><td>删机 / 建机</td></tr>
+<tr><td><code>unlink</code> / <code>move_vm_disk</code> / <code>resize_vm</code></td><td><code>VM.Config.Disk</code></td><td>丢数据</td></tr>
+<tr><td><code>cloudinit_update</code></td><td><code>VM.Config.Cloudinit</code></td><td>改 guest 账号密码</td></tr>
+<tr><td><code>snapshot</code> / <code>rollback</code></td><td><code>VM.Snapshot</code> / <code>+ VM.Snapshot.Rollback</code></td><td>回滚丢 guest 新数据</td></tr>
+<tr><td><code>migrate</code></td><td><code>VM.Migrate</code></td><td>跨节点搬机</td></tr>
+<tr><td>节点任务 / 日志 / 资源</td><td><code>Sys.Audit</code>（挂 <code>/nodes</code>）</td><td>只读</td></tr>
+</tbody></table>
+<p>两个结论：</p>
+<ol>
+<li><strong><code>VM.Monitor</code> 是同一个口子的两面</strong>：它既是 <code>qm monitor</code> 的逃逸面，又是 guest agent 的 <code>exec</code>/文件读写的门槛。所以"让 agent 进 guest 执行命令"与"不让它碰宿主"<strong>不可兼得</strong>。真要进去，就让 agent 走 guest 自己的 ssh + 受限账号。</li>
+<li><strong><code>VM.Console</code> 等于 guest 内 root</strong>：能看屏、能敲键盘，就能在登录提示符敲 root 密码、能进单用户模式、能改 GRUB 参数。只给"可以随便折腾"的机器。</li>
+</ol>
+<h2 id="luo-di-jiao-se-pool-token-acl">落地：角色 + pool + token + ACL</h2>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash"># 角色（只建一次）
+pveum role add AgentAudit   -privs &quot;VM.Audit,Pool.Audit&quot;
+pveum role add AgentPower   -privs &quot;VM.PowerMgmt&quot;
+pveum role add AgentSnap    -privs &quot;VM.Snapshot,VM.Snapshot.Rollback&quot;
+pveum role add AgentConsole -privs &quot;VM.Console&quot;
+pveum role add AgentNodeRO  -privs &quot;Sys.Audit&quot;
+
+# 专用池：允许 agent 碰的 VM 就放进来（纯逻辑分组，不动磁盘、不需要停机）
+pveum pool add agent-lab
+pvesh set &#x2F;pools&#x2F;agent-lab -vms 101
+
+# 独立身份 + token（secret 只显示一次，落地 600 文件给 agent 用）
+pveum user add agent@pve --comment &quot;AI agent (token only)&quot;
+pveum user token add agent@pve debug --privsep 0
+
+# ACL 只挂 pool（VM 级）和节点只读
+pveum acl modify &#x2F;pool&#x2F;agent-lab -users agent@pve -roles AgentAudit,AgentPower,AgentSnap,AgentConsole
+pveum acl modify &#x2F;nodes             -users agent@pve -roles AgentNodeRO
+
+# 验证
+pveum user permissions agent@pve
+pveum acl list | grep agent
+</code></pre>
+<p>agent 侧读 token（<code>~/.config/pve-token</code>，600），用 curl + 一个薄封装就能当 CLI 用：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">#!&#x2F;usr&#x2F;bin&#x2F;env bash
+# ~&#x2F;bin&#x2F;pve —— 权限完全由 PVE RBAC 决定
+set -euo pipefail
+PVE_HOST=${PVE_HOST:-127.0.0.1:8006}
+NODE=${PVE_NODE:-node1}
+TOK=$(cat &quot;$HOME&#x2F;.config&#x2F;pve-token&quot;)
+
+api() { m=$1; p=$2; shift 2; curl -sk -X &quot;$m&quot; -H &quot;Authorization: $TOK&quot; &quot;https:&#x2F;&#x2F;$PVE_HOST&#x2F;api2&#x2F;json$p&quot; &quot;$@&quot;; }
+
+case ${1:-} in
+  list)     api GET &quot;&#x2F;nodes&#x2F;$NODE&#x2F;qemu?full=1&quot; | python3 -m json.tool ;;
+  status)   api GET &quot;&#x2F;nodes&#x2F;$NODE&#x2F;qemu&#x2F;$2&#x2F;status&#x2F;current&quot; ;;
+  config)   api GET &quot;&#x2F;nodes&#x2F;$NODE&#x2F;qemu&#x2F;$2&#x2F;config&quot; ;;
+  start)    api POST &quot;&#x2F;nodes&#x2F;$NODE&#x2F;qemu&#x2F;$2&#x2F;status&#x2F;start&quot; ;;
+  shutdown) api POST &quot;&#x2F;nodes&#x2F;$NODE&#x2F;qemu&#x2F;$2&#x2F;status&#x2F;shutdown${3:+?timeout=$3}&quot; ;;
+  tasks)    api GET &quot;&#x2F;nodes&#x2F;$NODE&#x2F;tasks?limit=20&amp;vmid=${2:-}&quot; ;;
+  raw)      m=$2; shift 2; api &quot;$m&quot; &quot;$@&quot; ;;
+  *) echo &quot;用法: pve {list|status|config|start|shutdown|tasks} &lt;vmid&gt;&quot; &gt;&amp;2; exit 2 ;;
+esac
+</code></pre>
+<p>实测的边界（正例 200 / 反例 403）：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">$ pve list                     # 只列出池里的那一台
+101    ubuntu-template    running    3.2% cpu
+
+$ pve status 999               # 别的虚拟机
+ERROR: Permission check failed (&#x2F;vms&#x2F;999, VM.Audit)
+
+$ curl -sk -X POST -H &quot;Authorization: $TOK&quot; ...&#x2F;qemu&#x2F;101&#x2F;monitor -d command=info
+{&quot;message&quot;:&quot;Permission check failed (&#x2F;vms&#x2F;101, VM.Monitor)\n&quot;}
+</code></pre>
+<p>客户端伪造不了权限，越权一律服务端 403。</p>
+<h2 id="che-xiao-yu-shou-jin">撤销与收紧</h2>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash"># 单机移出池：权限立刻失效
+pvesh set &#x2F;pools&#x2F;agent-lab -vms 101 -delete 1
+# 全部断开
+pveum user token remove agent@pve debug
+# 单机禁（NoAccess 优先级最高）
+pveum acl modify &#x2F;vms&#x2F;101 -users agent@pve -roles NoAccess
+# 只去掉某一项能力，例如控制台
+pveum acl modify &#x2F;pool&#x2F;agent-lab -users agent@pve -delete 1 -roles AgentConsole
+</code></pre>
+<h2 id="shun-dai-liao-liang-ju-cli-ce-de-sudo-ying-gai-zen-me-shou">顺带聊两句：CLI 侧的 sudo 应该怎么收</h2>
+<p>如果 agent 的运行时就是个普通系统账号，手上多少会有一点 <code>sudo</code>。我最后只留了两条只读：</p>
+<pre><code>llm ALL=(root) NOPASSWD: &#x2F;usr&#x2F;sbin&#x2F;qm list, &#x2F;usr&#x2F;sbin&#x2F;qm config *
+</code></pre>
+<p>验证方式不是 <code>sudo -n ...</code>（本机的 sudo 对"无权限"和"需要密码"输出同一句 <code>a password is required</code>，会误判），而是：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">$ sudo -ll -U llm
+Sudoers entry:
+    RunAsUsers: ALL
+    Options: !authenticate
+    Commands:
+        &#x2F;usr&#x2F;sbin&#x2F;qm list
+        &#x2F;usr&#x2F;sbin&#x2F;qm config *
+</code></pre>
+<p>两条都是只读，<code>status</code> / <code>set</code> / <code>monitor</code> / <code>stop</code> / <code>destroy</code> 全部不匹配规则。规则里没有 <code>SETENV</code>，所以 <code>sudo FOO=bar qm list</code> 也会被拒。</p>
+<p>剩下的唯一风险是信息面：<code>qm config &lt;任意 vmid&gt;</code> 能读本节点所有 VM 的配置，包括描述里的明文密码、cloud-init 的 <code>ciuser</code>/<code>sshkeys</code>。如果想再窄一点，把 <code>*</code> 换成具体 VMID（<code>qm config 101 *</code>），或者干脆删掉这行——API token 已经能给出同样的信息，而且只能看到池内 VM。</p>
+<h2 id="zong-jie">总结</h2>
+<ul>
+<li><strong>不要给 agent <code>sudo qm</code></strong>：<code>qm</code> 有多个宿主逃逸口，而且 CLI 永远以 <code>root@pam</code> 运行，等于绕开整个权限模型。</li>
+<li><strong>PVE 的正确做法是 RBAC + API</strong>：自定义角色只挑必要权限，用 <strong>pool 圈范围</strong>，每个 agent 一个独立 token（可单独吊销、审计到名字）。</li>
+<li><strong>三件必排除</strong>：<code>VM.Monitor</code>（逃逸口 + guest exec）、<code>VM.Allocate</code>（删机）、<code>Datastore.*</code> / <code>Sys.PowerMgmt</code>。</li>
+<li><strong>两个必知语义</strong>：<code>privsep=1</code> 的 token 权限是"用户 ∩ token"的交集；pool 上的角色会自动展开到池内 VM。</li>
+<li>想要"既能在宿主上用原生 <code>qm</code> 手感、又受 RBAC 约束"，PVE 没有官方方案——<code>pvesh</code> 也不认用户身份。</li>
+</ul>
+
+      <nav>
+        <div>
+          <a href="https://blog.juzhong.asia/2026/12/pve-vm-stuck-at-grub-recovery/">&#8249; PVE 上的虚拟机卡在 grub&gt;：抓屏、救急引导与重装 GRUB</a>
+        </div>
+        <div>
+          <a href="https://blog.juzhong.asia/2026/12/docker-ce-offline-kylin-v10sp3/"> 麒麟 V10 SP3 断网安装 Docker CE：做一个能验签的一键离线包 &#8250;</a>
+        </div>
+      </nav>
+    </article>
+
+    <div class="sblock">
+      <div class="blockdiv sticky">
+        <a class="b s150" href="#">索引</a>
+        <div>
+          <a href="#xu-qiu-rang-agent-neng-pai-cha-xu-ni-ji-dan-bu-neng-peng-dao-su-zhu-ji">需求：让 agent 能排查虚拟机，但不能碰到宿主机</a>
+        </div>
+        <div>
+          <a href="#wei-shen-me-bu-neng-zhi-jie-gei-sudo-qm">为什么不能直接给 sudo qm</a>
+        </div>
+        <div>
+          <a href="#pve-quan-xian-mo-xing-su-lan">PVE 权限模型速览</a>
+        </div>
+        <div>
+          <a href="#san-ge-fan-zhi-jue-de-dian-yuan-ma-shi-ce">三个反直觉的点（源码 + 实测）</a>
+        </div>
+        <div class="hpad">
+          <a href="#1-privsep-1-de-token-quan-xian-yong-hu-quan-xian-token-quan-xian"><small>- 1. privsep=1 的 token 权限 = 用户权限 ∩ token 权限</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#2-pool-shang-de-quan-xian-que-shi-hui-ji-cheng-dao-chi-nei-vm"><small>- 2. pool 上的权限确实会继承到池内 VM</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#3-pveum-pool-modify-vms-zhi-jia-bu-shan"><small>- 3. pveum pool modify --vms 只加不删</small></a>
+        </div>
+        <div>
+          <a href="#duan-dian-quan-xian-dui-zhao-cong-yuan-ma-ba-de">端点 → 权限对照（从源码扒的）</a>
+        </div>
+        <div>
+          <a href="#luo-di-jiao-se-pool-token-acl">落地：角色 + pool + token + ACL</a>
+        </div>
+        <div>
+          <a href="#che-xiao-yu-shou-jin">撤销与收紧</a>
+        </div>
+        <div>
+          <a href="#shun-dai-liao-liang-ju-cli-ce-de-sudo-ying-gai-zen-me-shou">顺带聊两句：CLI 侧的 sudo 应该怎么收</a>
+        </div>
+        <div>
+          <a href="#zong-jie">总结</a>
+        </div>
+      </div>
+    </div>
+  </main>
+  <footer>
+    <div class="c">
+      <nav class="tpad"><div></div></nav>
+      <p> &copy; <span id="year">2026</span> 墨雪天琊</p>
+      <p>Powered by <a href="https://www.getzola.org/" target="_blank">Zola</a> & <a href="https://github.com/jieiku/abridge/" target="_blank">Abridge</a></p>
+    </div>
+  </footer><span class="topout">
+<span class="topleft"> </span><a href="#" class="top" title="Back to Top"><i class="svgs svgh angu"></i></a>
+</span>
+</body>
+</html>

@@ -1,0 +1,436 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en">
+    <title>墨雪天琊 - 证书</title>
+    <subtitle>墨雪天琊的技术博客</subtitle>
+    <link rel="self" type="application/atom+xml" href="https://blog.juzhong.asia/tags/zheng-shu/atom.xml"/>
+    <link rel="alternate" type="text/html" href="https://blog.juzhong.asia"/>
+    <generator uri="https://www.getzola.org/">Zola</generator>
+    <updated>2026-12-25T14:30:00+08:00</updated>
+    <id>https://blog.juzhong.asia/tags/zheng-shu/atom.xml</id>
+    <entry xml:lang="en">
+        <title>离线 License 的两种证书认证方式：单级 CA 与直接内置厂商公钥</title>
+        <published>2026-12-25T14:30:00+08:00</published>
+        <updated>2026-12-25T14:30:00+08:00</updated>
+        
+        <author>
+          <name>
+            
+              moxuetianya
+            
+          </name>
+        </author>
+        
+        <link rel="alternate" type="text/html" href="https://blog.juzhong.asia/2026/12/offline-license-ca-vs-direct-pubkey/"/>
+        <id>https://blog.juzhong.asia/2026/12/offline-license-ca-vs-direct-pubkey/</id>
+        
+        <content type="html" xml:base="https://blog.juzhong.asia/2026/12/offline-license-ca-vs-direct-pubkey/">&lt;p&gt;很多离线交付的工具都有类似需求：&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;工具运行在客户内网，不能联网请求授权服务器；&lt;&#x2F;li&gt;
+&lt;li&gt;按客户签发 License 证书，不同客户的证书不能混用；&lt;&#x2F;li&gt;
+&lt;li&gt;同一个客户可以签发多张证书，按有效期合并；&lt;&#x2F;li&gt;
+&lt;li&gt;证书里不能直接暴露解密密钥，需要先认证再释放密钥、解密载荷。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;p&gt;实现时会遇到一个很自然的问题：&lt;strong&gt;一定要引入 CA 证书体系吗？能不能直接把厂商公钥内置到工具里做验签？&lt;&#x2F;strong&gt;&lt;&#x2F;p&gt;
+&lt;p&gt;这两种方式分别是「单级 CA 证书」和「直接内置厂商公钥」。从密码学上说，它们其实是同一件事的两种包装；区别主要在证书结构、验签步骤和后续扩展性。&lt;&#x2F;p&gt;
+&lt;h2 id=&quot;gong-tong-qian-ti-fei-dui-cheng-qian-ming&quot;&gt;共同前提：非对称签名&lt;&#x2F;h2&gt;
+&lt;p&gt;无论哪种方式，核心都必须是&lt;strong&gt;非对称签名&lt;&#x2F;strong&gt;：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;签名私钥：只保存在厂商签发端，绝不下发
+签名公钥：内置在工具中，作为信任锚
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;最常用的选择是 Ed25519：密钥短、签名速度快、C&#x2F;Rust&#x2F;Python&#x2F;Node 都有成熟实现。&lt;&#x2F;p&gt;
+&lt;p&gt;一个常见的错误方案是工具里内置一个对称密钥做签名校验。这样任何用户都能从二进制中提取密钥，进而伪造任意客户的证书，等于没有认证。&lt;&#x2F;p&gt;
+&lt;p&gt;证书的典型内容大致如下：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;format=bughunter-license-v1
+product=...
+customer_id=acme-001
+license_id=...
+issued_at=...
+not_before=...
+not_after=...
+key_alg=chacha20-poly1305
+wrapped_key=&amp;lt;用客户 KEK 封装的 payload 密钥&amp;gt;
+signature=&amp;lt;对以上内容的签名&amp;gt;
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;其中 &lt;code&gt;wrapped_key&lt;&#x2F;code&gt; 负责密钥封装，&lt;code&gt;signature&lt;&#x2F;code&gt; 负责证书认证。两种方案的区别就在于：&lt;strong&gt;谁的公钥、以什么形式来验证这个 &lt;code&gt;signature&lt;&#x2F;code&gt;&lt;&#x2F;strong&gt;。&lt;&#x2F;p&gt;
+&lt;h3 id=&quot;yan-qian-gong-yao-bu-neng-jie-feng-wrapped-key&quot;&gt;验签公钥不能解封 wrapped_key&lt;&#x2F;h3&gt;
+&lt;p&gt;这里容易混淆的一点是：厂商公钥&#x2F;CA 公钥只参与验签，&lt;strong&gt;不能用来解密 &lt;code&gt;wrapped_key&lt;&#x2F;code&gt;&lt;&#x2F;strong&gt;。&lt;&#x2F;p&gt;
+&lt;p&gt;&lt;code&gt;wrapped_key&lt;&#x2F;code&gt; 用的是对称密钥 &lt;code&gt;KEK&lt;&#x2F;code&gt;（Key Encryption Key，密钥加密密钥，也叫封装密钥 &#x2F; 密钥封装密钥）。它不直接加密程序 payload，而是加密保护 payload 的密钥：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;payload_key   ：真正加密&amp;#x2F;解密程序 payload 的密钥
+KEK_customer  ：每个客户一个，用来加密&amp;#x2F;解密 payload_key
+wrapped_key   ：用 KEK_customer 对 payload_key 做 ChaCha20-Poly1305 封装后的密文
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;工具端需要同时具备两类东西：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;1. 验签公钥（CA 公钥或厂商公钥）→ 验证 license 证书的 signature
+2. 客户 KEK（内嵌在程序中）      → 解开证书里的 wrapped_key，得到 payload_key
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;完整顺序是：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;厂商公钥验签通过 + customer_id 匹配 + 有效期有效
+        ↓
+用内嵌的客户 KEK 解开 wrapped_key
+        ↓
+得到 payload_key → 解密 payload
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;也就是说，去掉 CA 只是把“验签信任锚”从 CA 证书简化成裸厂商公钥，&lt;strong&gt;不会省掉客户 KEK 解封这一步&lt;&#x2F;strong&gt;。&lt;&#x2F;p&gt;
+&lt;h2 id=&quot;fang-shi-yi-dan-ji-ca-zheng-shu&quot;&gt;方式一：单级 CA 证书&lt;&#x2F;h2&gt;
+&lt;h3 id=&quot;qian-fa-duan-chu-shi-hua&quot;&gt;签发端初始化&lt;&#x2F;h3&gt;
+&lt;p&gt;门户首次启动时生成一对 CA 密钥，并生成一张自签名 CA 证书：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;format=bughunter-ca-v1
+ca_id=bughunter-root-ca
+algorithm=ed25519
+public_key=&amp;lt;CA 公钥 base64&amp;gt;
+created_at=&amp;lt;时间戳&amp;gt;
+signature=&amp;lt;CA 私钥对以上内容的签名&amp;gt;
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;CA 私钥只保存在签发端：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;data&amp;#x2F;secrets&amp;#x2F;ca-private.pem   # 0600
+data&amp;#x2F;secrets&amp;#x2F;ca.crt           # CA 公钥证书
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;工具编译时把 CA 证书（或其中的公钥）内嵌到 bootstrap 中，作为信任根。&lt;&#x2F;p&gt;
+&lt;h3 id=&quot;qian-fa-license&quot;&gt;签发 License&lt;&#x2F;h3&gt;
+&lt;p&gt;给客户签发证书时，先组装证书明文，再用 CA 私钥签名：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;license_payload = 证书字段（customer_id、有效期、wrapped_key 等）
+signature       = Ed25519Sign(ca_private_key, license_payload)
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;之所以叫“CA 方案”，是因为这里的 CA 本质上就是一个签发证书的信任根：它用自己的私钥给下层证书签名。&lt;&#x2F;p&gt;
+&lt;h3 id=&quot;gong-ju-duan-ren-zheng&quot;&gt;工具端认证&lt;&#x2F;h3&gt;
+&lt;p&gt;工具启动时的认证流程：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;1. 读取内嵌的 CA 证书，取出 CA 公钥
+2. 解析 License 证书
+3. 用 CA 公钥验证 License 的 signature
+4. 校验 customer_id == 程序内嵌客户 ID
+5. 校验当前时间落在所有本客户证书有效期的并集内
+6. 用程序内嵌的客户 KEK 解开 wrapped_key，得到载荷密钥
+7. 解密&amp;#x2F;解压载荷，正常启动
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;任一步失败都拒绝运行。对自签名 CA 证书本身还可以额外验证其自签名是否完整，但由于 CA 证书是编译进程序的，工具实际信任的仍然是其中内嵌的 CA 公钥。&lt;&#x2F;p&gt;
+&lt;h3 id=&quot;dan-ji-ca-yu-duo-ji-ca-de-qu-bie&quot;&gt;单级 CA 与多级 CA 的区别&lt;&#x2F;h3&gt;
+&lt;p&gt;上面这种方案只有一级：&lt;strong&gt;自签名根 CA 直接签 License 证书&lt;&#x2F;strong&gt;。&lt;&#x2F;p&gt;
+&lt;p&gt;如果换成标准 X.509 多级 CA，流程会变成：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;根 CA（离线） → 中间 CA → 签发 License
+工具内置根 CA 公钥 → 验证中间 CA → 验证 License
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;多级 CA 适合组织复杂、需要分权签发、证书吊销和标准 PKI 互操作的场景。对于“单一厂商、离线签发工具 License”这种需求，如果不改变“一把在线 CA 私钥签所有客户”的结构，多级链并不能带来本质上的密码学安全提升，反而增加证书解析和验证的复杂度。不过把中间 CA 按产品线&#x2F;客户拆分后，可以限制单把私钥泄漏的影响面，见下文《扩展到多级证书》。&lt;&#x2F;p&gt;
+&lt;h2 id=&quot;fang-shi-er-zhi-jie-nei-zhi-han-shang-gong-yao&quot;&gt;方式二：直接内置厂商公钥&lt;&#x2F;h2&gt;
+&lt;p&gt;这种方式连 CA 证书这一层都省掉。&lt;&#x2F;p&gt;
+&lt;h3 id=&quot;bian-yi-gong-ju-shi&quot;&gt;编译工具时&lt;&#x2F;h3&gt;
+&lt;p&gt;构建阶段把厂商 Ed25519 签名公钥（32 字节）直接编译进工具：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;vendor-public-key = &amp;lt;32 字节原始公钥&amp;gt;
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;不需要生成或解析 CA 证书。&lt;&#x2F;p&gt;
+&lt;h3 id=&quot;qian-fa-license-1&quot;&gt;签发 License&lt;&#x2F;h3&gt;
+&lt;p&gt;签发端持有对应的厂商签名私钥，签发逻辑与 CA 方案完全一样：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;signature = Ed25519Sign(vendor_private_key, license_payload)
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;为了以后轮换密钥，可以在证书里保留一个 &lt;code&gt;key_id&lt;&#x2F;code&gt; 或 &lt;code&gt;issuer&lt;&#x2F;code&gt; 字段，标识用的是哪一把签名密钥。&lt;&#x2F;p&gt;
+&lt;h3 id=&quot;gong-ju-duan-ren-zheng-1&quot;&gt;工具端认证&lt;&#x2F;h3&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;1. 取出编译进工具的厂商公钥
+2. 解析 License 证书
+3. 直接验证 signature
+4. 校验 customer_id 和有效期
+5. 解封 wrapped_key，得到载荷密钥
+6. 解密载荷并启动
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;没有 CA 证书解析、没有证书链验证，逻辑更直接。&lt;&#x2F;p&gt;
+&lt;h2 id=&quot;mi-yao-qing-dan-yu-fen-bu&quot;&gt;密钥清单与分布&lt;&#x2F;h2&gt;
+&lt;p&gt;两种方案需要的密钥种类几乎一致，区别只在信任根的包装形式：&lt;&#x2F;p&gt;
+&lt;table&gt;&lt;thead&gt;&lt;tr&gt;&lt;th&gt;位置&lt;&#x2F;th&gt;&lt;th&gt;单级 CA 方案&lt;&#x2F;th&gt;&lt;th&gt;直接内置厂商公钥方案&lt;&#x2F;th&gt;&lt;&#x2F;tr&gt;&lt;&#x2F;thead&gt;&lt;tbody&gt;
+&lt;tr&gt;&lt;td&gt;客户端程序内&lt;&#x2F;td&gt;&lt;td&gt;客户 &lt;code&gt;KEK_c&lt;&#x2F;code&gt; + CA 证书（内含 CA 公钥）&lt;&#x2F;td&gt;&lt;td&gt;客户 &lt;code&gt;KEK_c&lt;&#x2F;code&gt; + 厂商公钥&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;签发端&lt;&#x2F;td&gt;&lt;td&gt;CA 私钥 + 客户 &lt;code&gt;KEK_c&lt;&#x2F;code&gt; + payload key&lt;&#x2F;td&gt;&lt;td&gt;厂商私钥 + 客户 &lt;code&gt;KEK_c&lt;&#x2F;code&gt; + payload key&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;每张客户证书&lt;&#x2F;td&gt;&lt;td&gt;&lt;code&gt;wrapped_key&lt;&#x2F;code&gt;（用 &lt;code&gt;KEK_c&lt;&#x2F;code&gt; 封装 payload key）+ 签名&lt;&#x2F;td&gt;&lt;td&gt;&lt;code&gt;wrapped_key&lt;&#x2F;code&gt; + 签名&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;&#x2F;tbody&gt;&lt;&#x2F;table&gt;
+&lt;p&gt;几点值得注意：&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;CA 证书本身不是秘密，里面只有公钥和元数据；真正需要保护的是 CA 私钥。&lt;&#x2F;li&gt;
+&lt;li&gt;单级自签名 CA 的私钥和直接厂商公钥方案里的厂商私钥本质上是同一种东西——一把 Ed25519 签名私钥。&lt;&#x2F;li&gt;
+&lt;li&gt;客户端两种方案都需要持有客户 &lt;code&gt;KEK_c&lt;&#x2F;code&gt;，只是“信任根”表现为一张 CA 证书还是一段 32 字节公钥。&lt;&#x2F;li&gt;
+&lt;li&gt;如果是多级 CA（离线根 CA → 中间 CA → license），才会额外多出根 CA、中间 CA 的证书链和验证逻辑。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;h2 id=&quot;liang-chong-fang-shi-dui-bi&quot;&gt;两种方式对比&lt;&#x2F;h2&gt;
+&lt;table&gt;&lt;thead&gt;&lt;tr&gt;&lt;th&gt;维度&lt;&#x2F;th&gt;&lt;th&gt;单级 CA 证书&lt;&#x2F;th&gt;&lt;th&gt;直接内置厂商公钥&lt;&#x2F;th&gt;&lt;&#x2F;tr&gt;&lt;&#x2F;thead&gt;&lt;tbody&gt;
+&lt;tr&gt;&lt;td&gt;信任锚&lt;&#x2F;td&gt;&lt;td&gt;CA 证书 &#x2F; CA 公钥&lt;&#x2F;td&gt;&lt;td&gt;厂商公钥&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;证书链&lt;&#x2F;td&gt;&lt;td&gt;形式上有一级自签名 CA&lt;&#x2F;td&gt;&lt;td&gt;无链，直接签名&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;验签步骤&lt;&#x2F;td&gt;&lt;td&gt;取 CA 公钥 → 验证 License&lt;&#x2F;td&gt;&lt;td&gt;取内置公钥 → 验证 License&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;证书内容&lt;&#x2F;td&gt;&lt;td&gt;可以有 &lt;code&gt;ca_id&lt;&#x2F;code&gt;、签发者信息&lt;&#x2F;td&gt;&lt;td&gt;可以有 &lt;code&gt;key_id&lt;&#x2F;code&gt; 等标识&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;私钥保护&lt;&#x2F;td&gt;&lt;td&gt;必须保密&lt;&#x2F;td&gt;&lt;td&gt;必须保密&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;密钥轮换&lt;&#x2F;td&gt;&lt;td&gt;可借 CA 结构做过渡&#x2F;多签发者&lt;&#x2F;td&gt;&lt;td&gt;需要内置多个公钥或重新编译&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;多级授权&#x2F;吊销&lt;&#x2F;td&gt;&lt;td&gt;更容易扩展到中间 CA、CRL&lt;&#x2F;td&gt;&lt;td&gt;需要自己设计扩展字段&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;实现复杂度&lt;&#x2F;td&gt;&lt;td&gt;多一层 CA 证书格式与生成逻辑&lt;&#x2F;td&gt;&lt;td&gt;更简单&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;实际安全性&lt;&#x2F;td&gt;&lt;td&gt;取决于私钥保护，而非“CA”这个名字&lt;&#x2F;td&gt;&lt;td&gt;与 CA 方案等价&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;&#x2F;tbody&gt;&lt;&#x2F;table&gt;
+&lt;h2 id=&quot;guan-jian-jie-lun-an-quan-xing-lai-zi-si-yao-bao-hu-bu-lai-zi-ca-biao-qian&quot;&gt;关键结论：安全性来自私钥保护，不来自 CA 标签&lt;&#x2F;h2&gt;
+&lt;p&gt;需要强调一点：如果 CA 是自签名的、并且 CA 公钥直接内嵌在工具里，那么它和“直接内置厂商公钥”在安全模型上是等价的。&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;攻击者是否容易伪造证书，取决于&lt;strong&gt;签名私钥是否泄露&lt;&#x2F;strong&gt;；&lt;&#x2F;li&gt;
+&lt;li&gt;CA 证书本身是公开信息，放在仓库或二进制里都不算泄密；&lt;&#x2F;li&gt;
+&lt;li&gt;把自签名证书叫 “CA” 并不会自动提高安全性。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;h3 id=&quot;ca-si-yao-xie-lou-huo-diu-shi-shi-hui-fa-sheng-shen-me&quot;&gt;CA 私钥泄漏或丢失时会发生什么&lt;&#x2F;h3&gt;
+&lt;p&gt;在单级 CA 方案中，CA 私钥就是唯一的厂商签发私钥，是全局单点信任根。泄漏后的影响按同时泄漏的材料区分：&lt;&#x2F;p&gt;
+&lt;table&gt;&lt;thead&gt;&lt;tr&gt;&lt;th&gt;泄漏材料&lt;&#x2F;th&gt;&lt;th&gt;攻击者能做什么&lt;&#x2F;th&gt;&lt;th&gt;不能做什么&lt;&#x2F;th&gt;&lt;&#x2F;tr&gt;&lt;&#x2F;thead&gt;&lt;tbody&gt;
+&lt;tr&gt;&lt;td&gt;仅 CA 私钥&lt;&#x2F;td&gt;&lt;td&gt;伪造任意 &lt;code&gt;customer_id&lt;&#x2F;code&gt;、任意有效期的证书签名；拿已有证书里的 &lt;code&gt;wrapped_key&lt;&#x2F;code&gt; 重签延长同客户有效期&lt;&#x2F;td&gt;&lt;td&gt;没有客户 KEK 和 payload key 时，不能凭空生成针对其他客户的 &lt;code&gt;wrapped_key&lt;&#x2F;code&gt;&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;CA 私钥 + 某客户已有证书&lt;&#x2F;td&gt;&lt;td&gt;复用该证书的 &lt;code&gt;wrapped_key&lt;&#x2F;code&gt;，为该客户续期或伪造新证书&lt;&#x2F;td&gt;&lt;td&gt;仍解不开其他客户 KEK 封装的数据&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;CA 私钥 + 数据库中的客户 KEK &#x2F; payload key&lt;&#x2F;td&gt;&lt;td&gt;为任意客户签发有效证书并解封载荷，全量沦陷&lt;&#x2F;td&gt;&lt;td&gt;—&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;&#x2F;tbody&gt;&lt;&#x2F;table&gt;
+&lt;p&gt;因此 CA 私钥泄漏不会自动等于“所有 payload 明文泄露”，但会破坏所有客户证书的真实性与有效期约束，影响面远大于单个客户 KEK 泄漏。另外：&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;strong&gt;CA 私钥丢失&lt;&#x2F;strong&gt;不等于泄漏：已签发证书在有效期内仍可验证，但无法再让旧程序接受新证书，因为旧程序只信任旧 CA 公钥。数据库里的 KEK 仍能保护 payload 的机密性，但不能替代 CA 完成签发信任；恢复只能换 CA 并重新编译&#x2F;交付内嵌新 CA 公钥的程序，或改用每客户 KEK 的 HMAC 认证模式。&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;GPG 加密备份的边界&lt;&#x2F;strong&gt;：把 CA 私钥用 GPG 对称加密后放进仓库只能作为离线备份。仓库和口令同时泄漏时 CA 私钥仍然泄漏；而且重新加密不会清除 git 历史中的旧密文，旧口令仍能解开历史版本。&lt;&#x2F;li&gt;
+&lt;li&gt;真正降低风险的做法是缩小在线私钥的权限与影响面：根 CA 离线保管&#x2F;HSM，服务器只持中间 CA 私钥，或使用受限签名服务；并按客户&#x2F;产品线拆分中间 CA。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;p&gt;真正的区别在于管理和扩展，尤其是&lt;strong&gt;存在多个签发主体&lt;&#x2F;strong&gt;时：&lt;&#x2F;p&gt;
+&lt;h3 id=&quot;ca-de-you-shi-chang-jing-duo-ge-qian-fa-zhu-ti-gong-yong-tong-yi-xin-ren-gen&quot;&gt;CA 的优势场景：多个签发主体共用同一信任根&lt;&#x2F;h3&gt;
+&lt;p&gt;假设同一个客户端程序要接受多条产品线、多个区域、多个经销商各自签发的 License。如果不用 CA，客户端要么内置多把厂商公钥，要么每增加一个签发者就重新发版。&lt;&#x2F;p&gt;
+&lt;p&gt;有 CA 时可以是：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;根 CA 公钥（客户端内置一次）
+  ├─ 产品线 A 中间 CA → 签发 A 的 License
+  ├─ 产品线 B 中间 CA → 签发 B 的 License
+  └─ 渠道 C 中间 CA   → 签发 C 的 License
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;客户端只需要内置根 CA 公钥，就能验证所有下级 CA 签发的证书；新增签发主体时用根 CA 给新的中间 CA 签一张证书即可，客户端不用更新。&lt;&#x2F;p&gt;
+&lt;p&gt;此外 CA&#x2F;PKI 结构还便于：&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;根 CA 私钥离线保管，日常只在线使用中间 CA；&lt;&#x2F;li&gt;
+&lt;li&gt;某个中间 CA 泄露时不再信任该中间 CA；&lt;&#x2F;li&gt;
+&lt;li&gt;接入标准 X.509、CRL&#x2F;OCSP 等现有基础设施。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;p&gt;但要注意：&lt;strong&gt;CA 的优势来自“多个签发者&#x2F;证书链管理”，不是来自客户端是否相同，也不是来自“CA”这个名字&lt;&#x2F;strong&gt;。只有一个厂商、一把签名私钥时，哪怕客户端都一样，直接内置厂商公钥仍然更简单。&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;想保留“签发者&#x2F;证书链&#x2F;未来中间 CA”的概念，用单级 CA 证书更直观；&lt;&#x2F;li&gt;
+&lt;li&gt;只服务单一厂商离线 License，直接内置厂商公钥更简洁；&lt;&#x2F;li&gt;
+&lt;li&gt;有多个签发主体、需要统一信任根、分层轮换或 PKI 互操作时，CA（尤其是多级 CA）才开始有实际优势。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;h2 id=&quot;kuo-zhan-dao-duo-ji-zheng-shu&quot;&gt;扩展到多级证书&lt;&#x2F;h2&gt;
+&lt;p&gt;当前单级 CA 方案可以比较自然地扩展成多级证书：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;Root CA（离线保存，客户端内置其公钥）
+  └── Intermediate CA（在线，按产品线&amp;#x2F;环境&amp;#x2F;客户划分）
+        └── License 证书（customer_id + 有效期 + wrapped_key）
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;不改的部分：&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;Ed25519 签名算法；&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;code&gt;wrapped_key&lt;&#x2F;code&gt;、客户 KEK、payload key 的加解密模型；&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;code&gt;customer_id&lt;&#x2F;code&gt; 匹配与多证书有效期并集合并逻辑；&lt;&#x2F;li&gt;
+&lt;li&gt;客户端仍只需要内嵌 Root CA 公钥作为最终信任锚。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;p&gt;需要改的部分：&lt;&#x2F;p&gt;
+&lt;ol&gt;
+&lt;li&gt;&lt;strong&gt;证书格式区分 CA 与 License&lt;&#x2F;strong&gt;：CA 证书需要带 &lt;code&gt;public_key&lt;&#x2F;code&gt;、&lt;code&gt;role&lt;&#x2F;code&gt;（root&#x2F;intermediate）、&lt;code&gt;path_len&lt;&#x2F;code&gt;、起止时间、&lt;code&gt;issuer_key_id&lt;&#x2F;code&gt;；License 证书带 &lt;code&gt;issuer_key_id&lt;&#x2F;code&gt;，并把中间 CA 证书链一起打包成证书链。&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;客户端链式验签&lt;&#x2F;strong&gt;：从 License 证书沿着证书链逐级验证到内置 Root CA 公钥，同时校验每一级的 &lt;code&gt;role&lt;&#x2F;code&gt;、&lt;code&gt;path_len&lt;&#x2F;code&gt;、有效期和签发者匹配，禁止用 License 证书继续签发下级 CA。&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;签发端 CA 层级管理&lt;&#x2F;strong&gt;：门户数据库增加 CA 记录（父 CA、角色、公私钥、路径深度、有效期、状态）；Root CA 私钥离线，门户只持有 Intermediate CA 私钥签发 License，并在证书下发时附带中间证书链。&lt;&#x2F;li&gt;
+&lt;&#x2F;ol&gt;
+&lt;p&gt;要缩小 CA 私钥泄漏影响面，可以做成“一产品线一张中间 CA”甚至“一客户一张中间 CA”：某张中间 CA 私钥泄漏，只影响它负责的子树，其他客户仍由各自的中间 CA 保护。但离线环境有一个现实限制：旧客户端只信任 Root CA，只要旧证书链还能验到 Root CA，旧客户端仍会接受泄漏的旧中间 CA 新签的证书。缓解方式包括给中间 CA 设短有效期、在客户端更新时内置允许的中间 CA &lt;code&gt;key_id&lt;&#x2F;code&gt; 或吊销名单；要即时吊销，通常仍需更新客户端或引入联网机制。&lt;&#x2F;p&gt;
+&lt;h2 id=&quot;yu-mi-yao-feng-zhuang-de-guan-xi&quot;&gt;与密钥封装的关系&lt;&#x2F;h2&gt;
+&lt;p&gt;签名解决的是“这张证书是不是我们签发的、有没有被篡改”；证书中通常还会包含加密后的载荷密钥：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;payload_key：用于加密程序内嵌 payload
+KEK：每个客户一个，用来封装 payload_key
+wrapped_key = ChaCha20Poly1305(KEK, nonce, payload_key)
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;工具端在验证签名、客户 ID、有效期全部通过之后，才用自己内嵌的客户 KEK 解开 &lt;code&gt;wrapped_key&lt;&#x2F;code&gt;，得到 &lt;code&gt;payload_key&lt;&#x2F;code&gt;：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;签名校验通过 → 解封 wrapped_key → 得到 payload_key → 解密 payload
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;因此证书认证和密钥释放通常是两个层次：&lt;&#x2F;p&gt;
+&lt;ol&gt;
+&lt;li&gt;&lt;strong&gt;认证层&lt;&#x2F;strong&gt;：CA 公钥或厂商公钥验签，确认证书可信；&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;隔离层&lt;&#x2F;strong&gt;：&lt;code&gt;customer_id&lt;&#x2F;code&gt; 匹配 + 每客户独立 KEK，确保不同客户的证书和程序不能交叉使用。&lt;&#x2F;li&gt;
+&lt;&#x2F;ol&gt;
+&lt;h2 id=&quot;nei-qian-kek-de-bian-jie-yu-wei-hu&quot;&gt;内嵌 KEK 的边界与维护&lt;&#x2F;h2&gt;
+&lt;p&gt;客户 KEK 内嵌在客户端程序里时，需要明确它的能力边界：&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;strong&gt;可以被提取&lt;&#x2F;strong&gt;：程序离线运行就必然要在某处持有或恢复解密密钥，逆向或内存 dump 都能拿到。无论放常量、拆分还是混淆，只能提高成本，不能做到密码学意义上的不可提取。&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;对跨客户误用有效&lt;&#x2F;strong&gt;：A 的证书里 &lt;code&gt;wrapped_key&lt;&#x2F;code&gt; 用 &lt;code&gt;KEK_A&lt;&#x2F;code&gt; 封装，B 的程序只有 &lt;code&gt;KEK_B&lt;&#x2F;code&gt;，即使改了 &lt;code&gt;customer_id&lt;&#x2F;code&gt; 校验也解封失败。&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;对主动破解有限&lt;&#x2F;strong&gt;：客户修改二进制、跳过有效期校验等行为无法靠这种方案阻止，它保证的是正常流程下的授权控制与客户隔离，不是 DRM，也不是防破解。&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;维护上要保证 KEK 稳定&lt;&#x2F;strong&gt;：同一客户所有已交付程序和证书共用同一个 KEK；KEK 变化后旧程序与新证书会失配，需要重新 patch 程序并重签证书，或者引入 &lt;code&gt;key_id&lt;&#x2F;code&gt; 和多个 wrapped_key 做兼容。&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;数据库要保存并备份每个客户的 KEK&lt;&#x2F;strong&gt;：签发证书时可随时取用；同时要保证编译模板使用的默认 demo KEK、证书签发和程序 patch 的一致性，最好由交付门户统一生成并自动校验。&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;同一证书跨多次编译有效的前提&lt;&#x2F;strong&gt;：payload 密钥需要保持稳定；如果每次编译使用不同的 payload key，同一张证书就无法同时解开多个版本，需要证书携带多个版本的 wrapped_key 或按版本分别签发。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;h3 id=&quot;gong-cheng-luo-di-mo-ren-demo-zheng-shu-bian-yi-qian-fa-shi-patch-cheng-xu&quot;&gt;工程落地：默认 demo 证书编译 + 签发时 patch 程序&lt;&#x2F;h3&gt;
+&lt;p&gt;交付门户里可以把上面的模型落地为“编译用默认证书，签发时按客户 patch”：&lt;&#x2F;p&gt;
+&lt;ol&gt;
+&lt;li&gt;编译程序时默认使用 &lt;code&gt;demo&lt;&#x2F;code&gt; 客户（默认证书&#x2F;默认 demo KEK），程序内预留两处可 patch 槽位：客户 ID 槽（默认 &lt;code&gt;demo&lt;&#x2F;code&gt;）和 KEK 槽（默认填 demo 客户的 KEK）。&lt;&#x2F;li&gt;
+&lt;li&gt;门户上传已编译程序模板时校验两个槽位的默认值是否与当前 demo 客户一致，并要求模板中标记唯一，避免模板和默认证书不匹配。&lt;&#x2F;li&gt;
+&lt;li&gt;创建 License 时输入客户 ID 与程序版本：门户从数据库读取该客户独立的 32 字节 KEK，用 KEK 封装全局 payload key 并由 CA 签名生成 &lt;code&gt;.lic&lt;&#x2F;code&gt;；同时把该程序版本中的客户 ID 槽与 KEK 槽替换为目标客户，输出对应的交付程序。&lt;&#x2F;li&gt;
+&lt;li&gt;同一客户后续可随时签发多张证书，有效期按区间并集合并；每张证书的 nonce 不同，但解出的客户 KEK 和 payload key 相同。客户 KEK 必须由数据库持久化并备份，否则无法再签发与已交付程序匹配的新证书。&lt;&#x2F;li&gt;
+&lt;&#x2F;ol&gt;
+&lt;h2 id=&quot;xuan-xing-jian-yi&quot;&gt;选型建议&lt;&#x2F;h2&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;strong&gt;单一厂商、离线签发、工具内置信任锚&lt;&#x2F;strong&gt;：直接内置厂商公钥是最小可用方案，逻辑少、出错面小。&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;希望保留签发者标识、为未来多签发主体&#x2F;轮换做准备&lt;&#x2F;strong&gt;：用单级自签 CA 证书，但不必上多级 X.509 链。&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;组织内有多个团队&#x2F;产品线分别签发、需要吊销或标准 PKI 生态&lt;&#x2F;strong&gt;：再考虑完整 CA 层级。&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;需要防止客户绕过有效期或提取密钥&lt;&#x2F;strong&gt;：纯离线内嵌 KEK 方案做不到，只能考虑硬件绑定（TPM&#x2F;加密狗）或联网授权。&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;希望限制单把签名私钥泄漏的影响面&lt;&#x2F;strong&gt;：考虑按客户&#x2F;产品线拆分的多级 CA（Root 离线、Intermediate 在线）或每客户 KEK 的 HMAC 认证；离线环境要接受旧客户端无法即时吊销旧中间 CA 的限制。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;p&gt;另外，离线客户端本身都有共同边界：用户拥有二进制，理论上可以修改验证逻辑或替换公钥，因此这类方案主要保证正常使用流程下的授权控制与客户隔离，不是 DRM。签名私钥、客户 KEK 和载荷密钥的持久化备份与权限控制，往往比选择 CA 还是直接公钥更重要。&lt;&#x2F;p&gt;
+</content>
+        
+    </entry>
+    <entry xml:lang="en">
+        <title>Cloudflare 代理(橙云)下 Caddy 能否自动签发 TLS 证书?tls-alpn 失败后的 http-01 回退实测</title>
+        <published>2026-08-21T15:30:00+08:00</published>
+        <updated>2026-08-21T15:30:00+08:00</updated>
+        
+        <author>
+          <name>
+            
+              moxuetianya
+            
+          </name>
+        </author>
+        
+        <link rel="alternate" type="text/html" href="https://blog.juzhong.asia/2026/08/caddy-cloudflare-proxy-acme-challenge/"/>
+        <id>https://blog.juzhong.asia/2026/08/caddy-cloudflare-proxy-acme-challenge/</id>
+        
+        <content type="html" xml:base="https://blog.juzhong.asia/2026/08/caddy-cloudflare-proxy-acme-challenge/">&lt;h1 id=&quot;xian-xiang-yu-bei-jing&quot;&gt;现象与背景&lt;&#x2F;h1&gt;
+&lt;p&gt;VPS 上用 233boy 脚本部署了代理栈,Caddy 负责 80&#x2F;443 的自动 TLS(站点配置在 &lt;code&gt;&#x2F;etc&#x2F;caddy&#x2F;sites&#x2F;*.conf&lt;&#x2F;code&gt; 下批量管理)。域名托管在 Cloudflare:&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;strong&gt;灰云(仅 DNS)&lt;&#x2F;strong&gt;:首次签发成功&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;橙云(开启代理)&lt;&#x2F;strong&gt;:之后似乎也能自动续期&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;p&gt;网上流传的说法是&quot;Cloudflare 橙色代理会拦截 ACME 验证请求,导致证书签发失败&quot;,甚至需要为 &lt;code&gt;&#x2F;.well-known&#x2F;acme-challenge&#x2F;*&lt;&#x2F;code&gt; 单独配置 Bypass 策略。但直觉存疑:Caddy 支持多挑战类型,为什么回退到 http-01 后会失败?&lt;&#x2F;p&gt;
+&lt;p&gt;本文用真实日志证据 + 一个全新子域的主动实验,完整回答:&lt;strong&gt;橙云下 Caddy 能不能自动签发&#x2F;续期,走的是什么路径,以及&quot;回退&quot;到底是怎么发生的&lt;&#x2F;strong&gt;。&lt;&#x2F;p&gt;
+&lt;h1 id=&quot;di-yi-bu-zhi-du-qu-zheng-li-shi-xu-qi-dao-di-zou-de-na-tiao-lu&quot;&gt;第一步:只读取证——历史续期到底走的哪条路&lt;&#x2F;h1&gt;
+&lt;p&gt;先不新建任何配置,翻 VPS 上已有的证据(caddy 证书存储 + &lt;code&gt;journalctl -u caddy&lt;&#x2F;code&gt;):&lt;&#x2F;p&gt;
+&lt;h2 id=&quot;zheng-ju-1-zheng-shu-de-qian-fa-xu-qi-shi-jian-xian&quot;&gt;证据 1:证书的签发&#x2F;续期时间线&lt;&#x2F;h2&gt;
+&lt;pre&gt;&lt;code&gt;web1: notBefore=Jun 27 | notAfter=Sep 25   (文件 mtime: Jun 27)
+web2: notBefore=Jun 27 | notAfter=Sep 25
+relay0: notBefore=Jun 27 | notAfter=Sep 25
+relay1: notBefore=Jun 26 | notAfter=Sep 23
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;再配合日志里的 &lt;code&gt;replaced certificate in cache&lt;&#x2F;code&gt; 事件,还原出完整续期史:&lt;&#x2F;p&gt;
+&lt;table&gt;&lt;thead&gt;&lt;tr&gt;&lt;th&gt;时间&lt;&#x2F;th&gt;&lt;th&gt;事件&lt;&#x2F;th&gt;&lt;&#x2F;tr&gt;&lt;&#x2F;thead&gt;&lt;tbody&gt;
+&lt;tr&gt;&lt;td&gt;2-27&lt;&#x2F;td&gt;&lt;td&gt;首次签发(灰云,5 个域名含 web0)&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;4-28&lt;&#x2F;td&gt;&lt;td&gt;全员续期成功(含 web0)&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;6-26&#x2F;27&lt;&#x2F;td&gt;&lt;td&gt;4 个域名续期成功(web0 掉队——DNS 已被指到另一台机器)&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;7-13 后&lt;&#x2F;td&gt;&lt;td&gt;tls-alpn 直连验证骤停(每天 4 次 -&amp;gt; 总共 4 次)——开启橙云的时间点&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;&#x2F;tbody&gt;&lt;&#x2F;table&gt;
+&lt;h2 id=&quot;zheng-ju-2-shui-zai-lian-yuan-zhan-zuo-tls-alpn-yan-zheng&quot;&gt;证据 2:谁在连源站做 tls-alpn 验证?&lt;&#x2F;h2&gt;
+&lt;p&gt;&lt;code&gt;journalctl&lt;&#x2F;code&gt; 里 &quot;tls-alpn challenge&quot; 事件 483 次,来源 IP 98% 是 LE 官方验证服务器。&lt;strong&gt;LE 验证服务器能直连源站 443 协商 acme-tls&#x2F;1,只可能在灰云下发生&lt;&#x2F;strong&gt;(橙云下 CF 边缘会终结 TLS)。&lt;&#x2F;p&gt;
+&lt;h2 id=&quot;zheng-ju-3-221-ci-shi-bai-quan-bu-lai-zi-yi-ge-yu-ming&quot;&gt;证据 3:221 次失败全部来自一个域名&lt;&#x2F;h2&gt;
+&lt;p&gt;&quot;could not get certificate from issuer&quot; 共 221 次,&lt;strong&gt;按域名拆分 100% 是 web0&lt;&#x2F;strong&gt;:&lt;&#x2F;p&gt;
+&lt;pre&gt;&lt;code&gt;web0: n=221  first=Jun 27  last=Aug 10  error: 2.3.4.5: remote error: tls: internal error
+web1&amp;#x2F;web2&amp;#x2F;relay0&amp;#x2F;relay1: n=0
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;web0 的 DNS 记录被指到了另一台 VPS(2.3.4.5),LE 验证连接打到那台没有 ACME 服务的机器上,必然失败。它成了天然对照组:证书 7-27 过期,每天制造 4 次失败 + 216 条 &quot;queuing for renewal&quot; 日志噪音。&lt;&#x2F;p&gt;
+&lt;h2 id=&quot;zheng-ju-4-http-01-cong-wei-bei-shi-ji-shi-yong-guo&quot;&gt;证据 4:http-01 从未被实际使用过&lt;&#x2F;h2&gt;
+&lt;p&gt;&quot;served key authorization&quot;(Caddy 服务 http-01 token 的事件)全日志 &lt;strong&gt;0 次&lt;&#x2F;strong&gt;。而 &lt;code&gt;&#x2F;.well-known&#x2F;acme-challenge&#x2F;*&lt;&#x2F;code&gt; 的请求日志有 496 条,全是 &quot;no information found&quot;(无活动挑战时的空请求)——但&lt;strong&gt;这些请求能到达源站,恰好证明 http-01 经 CF 转发的路径本身是通的&lt;&#x2F;strong&gt;。&lt;&#x2F;p&gt;
+&lt;h2 id=&quot;di-yi-bu-jie-lun&quot;&gt;第一步结论&lt;&#x2F;h2&gt;
+&lt;ol&gt;
+&lt;li&gt;过去所有成功续期(4-28、6-26&#x2F;27)&lt;strong&gt;都发生在灰云下,走 tls-alpn-01 直连&lt;&#x2F;strong&gt;&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;橙云下的续期一次都还没发生过&lt;&#x2F;strong&gt;——&quot;开启代理后仍能续期&quot;目前只是未验证的信念&lt;&#x2F;li&gt;
+&lt;li&gt;流传的&quot;第一次失败是 80 端口没放行&quot;不成立(安全组一直放行 22&#x2F;80&#x2F;443)&lt;&#x2F;li&gt;
+&lt;&#x2F;ol&gt;
+&lt;h1 id=&quot;di-er-bu-zhu-dong-shi-yan-quan-xin-zi-yu-cheng-yun-kai-ju&quot;&gt;第二步:主动实验——全新子域橙云开局&lt;&#x2F;h1&gt;
+&lt;p&gt;理论上的预期(来自 ACME 机制):橙云下 tls-alpn-01 必然失败(LE 连到 CF 边缘,协商不了 acme-tls&#x2F;1);Caddy 会&quot;回退&quot;到 http-01;CF 把 &lt;code&gt;&#x2F;.well-known&#x2F;acme-challenge&#x2F;*&lt;&#x2F;code&gt; 转发到源站 80&#x2F;443,Caddy 服务 token,签发成功。&lt;&#x2F;p&gt;
+&lt;h2 id=&quot;cao-zuo&quot;&gt;操作&lt;&#x2F;h2&gt;
+&lt;ol&gt;
+&lt;li&gt;CF 面板新建 &lt;code&gt;cftest&lt;&#x2F;code&gt; 子域 A 记录 -&amp;gt; VPS IP,&lt;strong&gt;代理状态直接选橙云&lt;&#x2F;strong&gt;&lt;&#x2F;li&gt;
+&lt;li&gt;等 &lt;code&gt;dig&lt;&#x2F;code&gt; 解析到 CF IP(104.21.x&#x2F;172.67.x)确认橙云生效&lt;&#x2F;li&gt;
+&lt;li&gt;VPS 写最小测试站点并重启 caddy:&lt;&#x2F;li&gt;
+&lt;&#x2F;ol&gt;
+&lt;pre data-lang=&quot;caddyfile&quot; class=&quot;language-caddyfile &quot;&gt;&lt;code class=&quot;language-caddyfile&quot; data-lang=&quot;caddyfile&quot;&gt;# &amp;#x2F;etc&amp;#x2F;caddy&amp;#x2F;sites&amp;#x2F;cftest.conf
+cftest.demo.com {
+    respond &amp;quot;ok&amp;quot;
+}
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;注意:233boy 的 Caddyfile 全局块有 &lt;code&gt;admin off&lt;&#x2F;code&gt;,&lt;code&gt;systemctl reload&lt;&#x2F;code&gt; 走 admin API(:2019)会被拒,只能 &lt;code&gt;systemctl restart&lt;&#x2F;code&gt;(秒级中断,不影响其它入口)。&lt;&#x2F;p&gt;
+&lt;h2 id=&quot;ri-zhi-shi-lu-jie-xuan&quot;&gt;日志实录(节选)&lt;&#x2F;h2&gt;
+&lt;pre&gt;&lt;code&gt;12:46:12  trying to solve challenge  identifier=cftest.demo.com  challenge_type=tls-alpn-01
+12:46:13  challenge failed  challenge_type=tls-alpn-01
+          detail: Cannot negotiate ALPN protocol &amp;quot;acme-tls&amp;#x2F;1&amp;quot; for tls-alpn-01 challenge
+          (attempt:1, max_attempts:3)
+          ...同 order 内再重试 2 次,全部失败...
+          [跨 order 切换]
+          trying to solve challenge  challenge_type=http-01
+          served key authentication × 4~5
+          (LE 多视角验证,从不同网络位置各取一次 token,全部经 CF 转发到达源站)
+12:47 左右  certificate obtained successfully
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;h2 id=&quot;wai-bu-yan-zheng&quot;&gt;外部验证&lt;&#x2F;h2&gt;
+&lt;ul&gt;
+&lt;li&gt;经 CF 访问 &lt;code&gt;https:&#x2F;&#x2F;cftest.demo.com&#x2F;&lt;&#x2F;code&gt; -&amp;gt; 返回 &lt;code&gt;ok&lt;&#x2F;code&gt;&lt;&#x2F;li&gt;
+&lt;li&gt;源站证书:&lt;code&gt;CN = cftest.demo.com&lt;&#x2F;code&gt;,Let&#x27;s Encrypt 签发,有效期 8-21 -&amp;gt; 11-19(90 天)&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;p&gt;实验全链路通过,耗时约 1~2 分钟,全程无需人工干预。&lt;&#x2F;p&gt;
+&lt;h1 id=&quot;ji-zhi-jie-shi&quot;&gt;机制解释&lt;&#x2F;h1&gt;
+&lt;h2 id=&quot;1-wei-shen-me-tls-alpn-01-zai-cheng-yun-xia-bi-shi-bai&quot;&gt;1. 为什么 tls-alpn-01 在橙云下必失败&lt;&#x2F;h2&gt;
+&lt;p&gt;ACME 的 tls-alpn-01 要求 LE 验证服务器与&lt;strong&gt;源站&lt;&#x2F;strong&gt; 443 端口协商 &lt;code&gt;acme-tls&#x2F;1&lt;&#x2F;code&gt; ALPN 协议。橙云下域名解析到 CF 边缘,CF 终结 TLS,LE 的握手根本到不了源站,报 &lt;code&gt;Cannot negotiate ALPN protocol &quot;acme-tls&#x2F;1&quot;&lt;&#x2F;code&gt;。&lt;&#x2F;p&gt;
+&lt;h2 id=&quot;2-hui-tui-shi-kua-order-shi-xian-de-bu-shi-yi-ci-ding-dan-nei-xian-a-hou-b&quot;&gt;2. &quot;回退&quot;是跨 order 实现的,不是一次订单内先 A 后 B&lt;&#x2F;h2&gt;
+&lt;p&gt;ACME 流程里&quot;order&quot;是一次证书订单:客户端提交域名列表 -&amp;gt; CA 返回待完成的挑战 -&amp;gt; 全部验证通过才签发。&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;strong&gt;同一 order 内&lt;&#x2F;strong&gt;:挑战验证失败但订单未作废,可重试(&lt;code&gt;max_attempts:3&lt;&#x2F;code&gt; = 这单最多试 3 次)&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;跨 order&lt;&#x2F;strong&gt;:3 次全失败 -&amp;gt; 订单废弃 -&amp;gt; Caddy 新开一单,禁用刚失败的挑战类型,换 http-01&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;p&gt;所以&quot;回退&quot;发生在&lt;strong&gt;订单级别&lt;&#x2F;strong&gt;,中间有重试退避延迟。&lt;&#x2F;p&gt;
+&lt;h2 id=&quot;3-wei-shen-me-http-01-neng-chuan-guo-cf&quot;&gt;3. 为什么 http-01 能穿过 CF&lt;&#x2F;h2&gt;
+&lt;p&gt;http-01 走的是 &lt;code&gt;http:&#x2F;&#x2F;域名&#x2F;.well-known&#x2F;acme-challenge&#x2F;&amp;lt;token&amp;gt;&lt;&#x2F;code&gt;。CF 代理对 80 端口的请求是&lt;strong&gt;普通转发&lt;&#x2F;strong&gt;(不涉及 TLS 终止),&lt;code&gt;&#x2F;.well-known&#x2F;acme-challenge&#x2F;*&lt;&#x2F;code&gt; 原样转发到源站 80;Caddy 在 80&#x2F;443 上都注册了挑战处理器,服务 token,LE 多视角验证从多个位置各取一次,全部成功。&lt;&#x2F;p&gt;
+&lt;h2 id=&quot;4-hong-fa-shi-ji-yu-ke-hu-duan-fang-wen-wan-quan-wu-guan&quot;&gt;4. 触发时机:与客户端访问完全无关&lt;&#x2F;h2&gt;
+&lt;p&gt;签发&#x2F;续期由 Caddy &lt;strong&gt;主动自动&lt;&#x2F;strong&gt;执行:新域名进配置 -&amp;gt; 加载时自动签发;续期按 LE 的 ARI(ACME Renewal Information)窗口自动进行。普通 https 访问只是&quot;消费&quot;证书,既不能触发也不能阻止。&lt;&#x2F;p&gt;
+&lt;h1 id=&quot;gua-yong-bian-jie-yu-zhu-yi-shi-xiang&quot;&gt;适用边界与注意事项&lt;&#x2F;h1&gt;
+&lt;ol&gt;
+&lt;li&gt;&lt;strong&gt;前提是源站 80 可达&lt;&#x2F;strong&gt;(或 443 可达且无死锁)。安全组&#x2F;防火墙必须放行 80,否则 http-01 转发到了也取不到 token&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;潜在死锁场景&lt;&#x2F;strong&gt;:CF 开启 &quot;Always Use HTTPS&quot; + SSL 模式为 &lt;strong&gt;Full (strict)&lt;&#x2F;strong&gt; 时,http-01 请求被边缘 301 到 https 再回源,Full (strict) 要求源站证书&lt;strong&gt;当前有效&lt;&#x2F;strong&gt;——对首次签发(源站还没有证书)是死锁。本次实验的 CF 配置下没有这个死锁,直接成功&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;DNS-01 仍是最稳方案&lt;&#x2F;strong&gt;:需要 CF API token,优点是完全不依赖端口&#x2F;代理状态,适合 Full (strict)+Always Use HTTPS 这类配置,或 80 端口被运营商封禁的场景&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;别让 DNS 记录指错机器&lt;&#x2F;strong&gt;:web0 的教训——DNS 指到没有 ACME 服务的机器后,证书过期、续期永远失败,每天产生大量噪音日志。清理配置后噪音消失&lt;&#x2F;li&gt;
+&lt;&#x2F;ol&gt;
+&lt;h1 id=&quot;zong-jie&quot;&gt;总结&lt;&#x2F;h1&gt;
+&lt;table&gt;&lt;thead&gt;&lt;tr&gt;&lt;th&gt;说法&lt;&#x2F;th&gt;&lt;th&gt;结论&lt;&#x2F;th&gt;&lt;&#x2F;tr&gt;&lt;&#x2F;thead&gt;&lt;tbody&gt;
+&lt;tr&gt;&lt;td&gt;&quot;CF 橙云会拦截 ACME 验证&quot;&lt;&#x2F;td&gt;&lt;td&gt;&lt;strong&gt;不准确&lt;&#x2F;strong&gt;。拦截的只是 tls-alpn-01;http-01 经 CF 的 80 端口转发正常工作&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;&quot;必须 DNS-01 或临时关代理&quot;&lt;&#x2F;td&gt;&lt;td&gt;对 Caddy 不必须。tls-alpn 失败后自动跨 order 回退 http-01,1~2 分钟完成签发&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;&quot;续期失败是因为 80 端口没开&quot;&lt;&#x2F;td&gt;&lt;td&gt;对这台 VPS 不成立(80 一直放行)。真正的失败源是 DNS 指错机器的 web0&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;&quot;橙云下续期也能正常&quot;&lt;&#x2F;td&gt;&lt;td&gt;实验证实:能。tls-alpn 失败 -&amp;gt; http-01 成功,全程自动&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;&#x2F;tbody&gt;&lt;&#x2F;table&gt;
+&lt;p&gt;&lt;strong&gt;验证方法论&lt;&#x2F;strong&gt;:先翻证书存储的签发时间 + journal 日志的 ACME 事件还原历史(0 风险),再建全新子域橙云开局做主动实验(可随时清理),比争论理论高效得多。&lt;&#x2F;p&gt;
+&lt;h1 id=&quot;chang-jian-yi-wen-faq&quot;&gt;常见疑问(FAQ)&lt;&#x2F;h1&gt;
+&lt;h2 id=&quot;q1-tiao-zhan-de-fa-qi-fang-shi-shui-token-shi-shui-sheng-cheng-de&quot;&gt;Q1:挑战的发起方是谁?token 是谁生成的?&lt;&#x2F;h2&gt;
+&lt;p&gt;&lt;strong&gt;发起方永远是 Caddy(客户端)&lt;&#x2F;strong&gt;,token 是 CA 在响应里生成的。&lt;&#x2F;p&gt;
+&lt;table&gt;&lt;thead&gt;&lt;tr&gt;&lt;th&gt;步骤&lt;&#x2F;th&gt;&lt;th&gt;方向&lt;&#x2F;th&gt;&lt;th&gt;内容&lt;&#x2F;th&gt;&lt;&#x2F;tr&gt;&lt;&#x2F;thead&gt;&lt;tbody&gt;
+&lt;tr&gt;&lt;td&gt;①&lt;&#x2F;td&gt;&lt;td&gt;Caddy → CA&lt;&#x2F;td&gt;&lt;td&gt;&lt;code&gt;newOrder&lt;&#x2F;code&gt;(我要给 cftest.demo.com 签证书)&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;②&lt;&#x2F;td&gt;&lt;td&gt;Caddy → CA&lt;&#x2F;td&gt;&lt;td&gt;获取 authorization&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;③&lt;&#x2F;td&gt;&lt;td&gt;CA → Caddy(&lt;strong&gt;响应&lt;&#x2F;strong&gt;)&lt;&#x2F;td&gt;&lt;td&gt;challenge 对象,内含 &lt;strong&gt;token——CA 侧现场生成的 128 位随机数&lt;&#x2F;strong&gt;&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;&#x2F;tbody&gt;&lt;&#x2F;table&gt;
+&lt;p&gt;token 必须由 CA 生成:key authorization = &lt;code&gt;token + &quot;.&quot; + 账户公钥指纹&lt;&#x2F;code&gt;,CA 手里握着 token 的权威副本,验证时才比对得上。Caddy 只是把它挂到挑战路径&#x2F;证书扩展里展示。&lt;&#x2F;p&gt;
+&lt;h2 id=&quot;q2-http-01-ruo-bei-zhong-ding-xiang-dao-443-yuan-zhan-huan-mei-you-zheng-shu-neng-qu-dao-nei-rong-ma&quot;&gt;Q2:http-01 若被重定向到 443,源站还没有证书能取到内容吗?&lt;&#x2F;h2&gt;
+&lt;p&gt;&lt;strong&gt;默认根本不会重定向&lt;&#x2F;strong&gt;。Caddy 对 &lt;code&gt;&#x2F;.well-known&#x2F;acme-challenge&#x2F;*&lt;&#x2F;code&gt; 不执行 HTTP→HTTPS 自动重定向(挑战处理器优先级最高),VA 直接走 80 明文取 token。&lt;&#x2F;p&gt;
+&lt;p&gt;只有 CF 开启 &quot;Always Use HTTPS&quot; 时才会 301 到 443,此时:&lt;&#x2F;p&gt;
+&lt;ol&gt;
+&lt;li&gt;TLS 握手由 &lt;strong&gt;CF 边缘自己的 Universal SSL 证书&lt;&#x2F;strong&gt;完成——与源站证书毫无关系&lt;&#x2F;li&gt;
+&lt;li&gt;CF 回源按 SSL 模式:
+&lt;ul&gt;
+&lt;li&gt;&lt;strong&gt;Flexible&lt;&#x2F;strong&gt; → CF 以明文连源站 &lt;strong&gt;80&lt;&#x2F;strong&gt;,照样取到&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;Full&lt;&#x2F;strong&gt; → CF 连源站 443,Caddy 在证书签发期间用&lt;strong&gt;临时自签证书&lt;&#x2F;strong&gt;完成握手;RFC 8555 §8.3 明确验证时不校验证书链,照样取到&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;Full (strict)&lt;&#x2F;strong&gt; → 临时证书校验失败 → 526 → 挑战失败(唯一死锁场景)&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;&#x2F;li&gt;
+&lt;&#x2F;ol&gt;
+&lt;p&gt;结论:&lt;strong&gt;无论哪条路径,token 最终都是经 80 端口取到的&lt;&#x2F;strong&gt;。&lt;&#x2F;p&gt;
+&lt;h2 id=&quot;q3-tls-alpn-01-shi-tls-qing-qiu-huan-shi-http-qing-qiu&quot;&gt;Q3:tls-alpn-01 是 TLS 请求还是 HTTP 请求?&lt;&#x2F;h2&gt;
+&lt;p&gt;&lt;strong&gt;纯 TLS 层,没有任何 HTTP 消息&lt;&#x2F;strong&gt;:&lt;&#x2F;p&gt;
+&lt;pre&gt;&lt;code&gt;VA → 域名:443(TCP)
+  ClientHello:  ALPN 扩展 = acme-tls&amp;#x2F;1
+域名 → VA
+  ServerHello:  ALPN = acme-tls&amp;#x2F;1
+  Certificate:  特殊证书(id-pe-acmeIdentifier 扩展含 key authorization)
+VA 校验扩展内容 → 断开连接
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;没有路径、没有 GET、没有 HTTP 层数据。&lt;&#x2F;p&gt;
+&lt;h2 id=&quot;q4-http-01-quan-shi-ming-wen-hen-rong-yi-bei-wei-zao-ma&quot;&gt;Q4:http-01 全是明文,很容易被伪造吗?&lt;&#x2F;h2&gt;
+&lt;p&gt;&lt;strong&gt;不是漏洞,因为它验证的不是保密性而是控制权&lt;&#x2F;strong&gt;——&quot;谁能响应这个随机路径,谁就控制该域名的 80 服务&quot;,这本身就是 CA 要证明的东西。防伪靠三层:&lt;&#x2F;p&gt;
+&lt;ol&gt;
+&lt;li&gt;&lt;strong&gt;token 即时生成 + 128 位随机(2^128 可能)&lt;&#x2F;strong&gt;:挑战发起时才掷骰子,无法预置、无法枚举&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;token 分发走加密通道&lt;&#x2F;strong&gt;:CA → Caddy 通过 TLS 加密 + JWS 签名的 ACME API(LE 的 443 端口)传输,劫持 80 端口的人看不到&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;多视角验证 + 短时效&lt;&#x2F;strong&gt;:从多个网络位置独立验证,单点路径被劫持时其他视角失败&lt;&#x2F;li&gt;
+&lt;&#x2F;ol&gt;
+&lt;p&gt;伪造者要成功,必须实时劫持 VA → 源站的网络路径——那等于控制域名解析&#x2F;网络,&lt;strong&gt;本来就配拿到这张证书&lt;&#x2F;strong&gt;。对比 dns-01:它的 TXT 记录同样是公开明文,靠&quot;只有域名控制者能写记录&quot;防伪。三者都是&quot;证明控制权&quot;模型,没有一个依赖保密。&lt;&#x2F;p&gt;
+&lt;h2 id=&quot;q5-token-tong-guo-443-fen-fa-caddy-zi-ji-huan-mei-you-zheng-shu-a&quot;&gt;Q5:token 通过 443 分发?Caddy 自己还没有证书啊?&lt;&#x2F;h2&gt;
+&lt;p&gt;&lt;strong&gt;这个 443 是 Let&#x27;s Encrypt API 服务器的 443,不是源站的 443&lt;&#x2F;strong&gt;。&lt;&#x2F;p&gt;
+&lt;p&gt;TLS 只需要&lt;strong&gt;服务器端&lt;&#x2F;strong&gt;有证书:&lt;&#x2F;p&gt;
+&lt;pre&gt;&lt;code&gt;Caddy(TLS 客户端,无需任何证书)
+   │  主动连接
+   ▼
+acme-v02.api.letsencrypt.org:443(TLS 服务器)
+   │  出示 LE 自己的服务器证书(公网权威 CA 签发)
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;Caddy 验证 LE 的服务器证书(像浏览器验证任何 https 网站),与&quot;为 cftest.demo.com 申请证书&quot;是&lt;strong&gt;两件独立的事&lt;&#x2F;strong&gt;。Caddy 的 443 只在 tls-alpn-01 验证时被 VA 连接,那时用的是临时证书,也不需要正式证书。整条链路不存在&quot;先有鸡还是先有蛋&quot;问题。&lt;&#x2F;p&gt;
+</content>
+        
+    </entry>
+</feed>

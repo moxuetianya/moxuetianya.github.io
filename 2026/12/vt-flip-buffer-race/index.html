@@ -1,0 +1,297 @@
+
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <script src="https://blog.juzhong.asia/js/theme.min.js"></script>
+  <link rel="stylesheet" href="https://blog.juzhong.asia/abridge.css?h=11008b611808be942688" />
+  <link rel="stylesheet" href="https://blog.juzhong.asia/extra.css?h=c4e7981c56f052b93039" />
+  <meta charset="utf-8" />
+  <meta http-equiv="x-ua-compatible" content="ie=edge" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="base" content="https://blog.juzhong.asia" />
+  <meta name="HandheldFriendly" content="True" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="alternate" type="application/atom+xml" title="墨雪天琊 Atom Feed" href="https://blog.juzhong.asia/atom.xml" />
+  <meta name="robots" content="index, follow" />
+  <meta name="googlebot" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
+  <meta name="bingbot" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
+  <title>虚拟控制台输入卡顿丢字：VT flip buffer 竞争（CVE-2026-143009）排查 | 墨雪天琊</title>
+  <meta name="copyright" content="墨雪天琊" />
+  <meta name="description" content="virt-viewer 输入账号时卡顿丢字，逐层排除输入法与 SPICE，在线复现并定位到 guest 内核 VT flip buffer 竞争（CVE-2026-143009）。" />
+  <link rel="canonical" href="https://blog.juzhong.asia/2026/12/vt-flip-buffer-race/" />
+  <meta property="og:url" content="https://blog.juzhong.asia/2026/12/vt-flip-buffer-race/" />
+  <meta name="twitter:url" content="https://blog.juzhong.asia/2026/12/vt-flip-buffer-race/" />
+  <meta property="og:description" content="virt-viewer 输入账号时卡顿丢字，逐层排除输入法与 SPICE，在线复现并定位到 guest 内核 VT flip buffer 竞争（CVE-2026-143009）。" />
+  <meta name="twitter:description" content="virt-viewer 输入账号时卡顿丢字，逐层排除输入法与 SPICE，在线复现并定位到 guest 内核 VT flip buffer 竞争（CVE-2026-143009）。" />
+  <meta property="og:title" content="虚拟控制台输入卡顿丢字：VT flip buffer 竞争（CVE-2026-143009）排查 | 墨雪天琊" />
+  <meta name="twitter:title" content="虚拟控制台输入卡顿丢字：VT flip buffer 竞争（CVE-2026-143009）排查 | 墨雪天琊" />
+  <meta name="twitter:card" content="summary" />
+  <meta property="og:site_name" content="墨雪天琊" />
+  <meta property="og:locale" content="zh_CN" />
+  <meta property="og:type" content="website" />
+  <meta property="og:updated_time" content="2026-12-22" />
+  <script defer src="https://talk.hyvor.com/embed/embed.js" type="module"></script>
+  <script defer src="https://blog.juzhong.asia/js/theme_button.js?h=12a31e87fcbe7a55e953"></script>
+  <script defer src="https://blog.juzhong.asia/js/email.js?h=ee3dd742e11c5014fdef"></script>
+  <script defer src="https://blog.juzhong.asia/js/codecopy.js?h=0a54f99e682443925d3a"></script>
+  <script defer src="https://blog.juzhong.asia/js/elasticlunr.min.js?h=4f648b9e42abdef9c436"></script>
+  <script defer src="https://blog.juzhong.asia/search_index.en.js?h=fbe87f0d3853a837e307"></script>
+  <script defer src="https://blog.juzhong.asia/js/searchjava.js?h=afc943710b713d57871a"></script>
+  <noscript><link rel="stylesheet" href="https://blog.juzhong.asia/nojs.css" /></noscript>
+</head>
+<body>
+  <header>
+    <nav>
+      <div><big><a href="https://blog.juzhong.asia" title="墨雪天琊">墨雪天琊</a></big></div>
+      <div>
+
+        <div>
+          <ul><li><a class="s110" href="https://blog.juzhong.asia/"> 首页 </a></li><li><a class="s110" href="https://blog.juzhong.asia/archive/"> 归档 </a></li><li><a class="s110" href="https://blog.juzhong.asia/updated/"> 最近更新 </a></li><li><a class="s110" href="https://blog.juzhong.asia/tags/"> 标签 </a></li><li><a class="s110" href="https://blog.juzhong.asia/search/"> 搜索 </a></li><li><a class="s110" href="https://blog.juzhong.asia/obsidian/"> 摘录 </a></li><li><i type="reset" id="mode" class="js svgs adjust"></i></ul>
+        </div>
+
+        <div>
+          <div>
+            <form autocomplete=off class="js" name="goSearch" id="searchbox">
+              <div class="searchd">
+                <input id="searchinput" type="text" placeholder="搜索" title="Search" />
+                <button type="submit" title="Search" class="svgs svgm search"></button>
+              </div>
+              <div class="results"><div id="suggestions"></div></div>
+            </form>
+          </div>
+        </div>
+
+      </div>
+    </nav>
+  </header>
+  <main>
+    <article>
+      <h1><a href="https://blog.juzhong.asia/2026/12/vt-flip-buffer-race/">虚拟控制台输入卡顿丢字：VT flip buffer 竞争（CVE-2026-143009）排查</a></h1>
+
+      <span class="s95"> <span class="rpad"></span> 十二月 22, 2026 <span class="rpad"></span> [<a href="https://blog.juzhong.asia/categories/linux-yu-xi-tong/">Linux 与系统</a>] #<a href="https://blog.juzhong.asia/tags/tty/">TTY</a>  #<a href="https://blog.juzhong.asia/tags/linux/">Linux</a>  #<a href="https://blog.juzhong.asia/tags/console/">console</a> </span>
+
+    
+
+
+<h1 id="xian-xiang">现象</h1>
+<p>通过 <code>virt-viewer</code> 连接一台 KVM 虚拟机，在文本登录界面输入用户名时经常出现“卡顿”：</p>
+<ul>
+<li>打字不连贯，部分字符直接消失；</li>
+<li>同一串输入有时只剩下后半段，例如输入 <code>abcdef</code> 只回显 <code>ef</code>、<code>cd</code> 或 <code>ab</code>；</li>
+<li>同一台机器上 <code>tty2</code>、<code>tty3</code>、SSH 终端输入都正常，只有 <code>tty1</code> 反复出现；</li>
+<li>重启 <code>getty@tty1</code> 后能短时间恢复，但之后还会复发。</li>
+</ul>
+<p>最初怀疑是宿主机输入法（IBus/青简）、<code>virt-viewer</code> 的 SPICE 通道或 <code>qemu+ssh</code> 隧道问题，实际排查后发现根因在 <strong>guest 内核的 VT flip buffer 竞争条件</strong>，对应 <strong>CVE-2026-143009</strong>。</p>
+<h1 id="huan-jing">环境</h1>
+<ul>
+<li>宿主机：Linux 桌面，通过 <code>virt-viewer -c qemu+ssh://user@1.2.3.4/system guest-vm</code> 连接；</li>
+<li>guest：Debian 13，内核 <code>6.12.63+deb13-amd64</code>；</li>
+<li>虚拟机使用普通 SPICE 2D 显示，guest 默认启动到文本控制台（<code>multi-user.target</code>）。</li>
+</ul>
+<h1 id="di-yi-lun-xian-pai-chu-shu-ru-fa-spice-he-wang-luo">第一轮：先排除输入法、SPICE 和网络</h1>
+<h2 id="1-que-ren-bu-shi-xian-shi-xuan-ran-huo-wang-luo-yan-chi">1. 确认不是显示渲染或网络延迟</h2>
+<p>宿主机到宿主机侧的 <code>virt-viewer</code> 和 guest 之间的链路都很正常：</p>
+<ul>
+<li>宿主机到 qemu 宿主机 RTT &lt; 1 ms；</li>
+<li>guest 空闲，CPU 基本没有负载；</li>
+<li>宿主机输入法引擎单次按键处理耗时约 1 ms；</li>
+<li>在 <code>virt-viewer</code> 里输入时，guest 的 <code>/dev/input/event0</code> 能收到完整的按下/抬起事件，顺序也正常。</li>
+</ul>
+<p>也就是说，按键事件已经完整到达了 guest 内核的输入子系统，卡顿/丢字发生在更后面。</p>
+<h2 id="2-rao-guo-virt-viewer-zhi-jie-zai-guest-li-guan-cha">2. 绕过 virt-viewer，直接在 guest 里观察</h2>
+<p>在 guest 上用 <code>virsh send-key</code> 注入按键，或者直接读虚拟控制台的屏幕缓冲区 <code>/dev/vcs1</code>，都能复现：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash"># 在宿主机发送 abcdef 到 guest
+virsh -c qemu:&#x2F;&#x2F;&#x2F;system send-key guest-vm KEY_A
+virsh -c qemu:&#x2F;&#x2F;&#x2F;system send-key guest-vm KEY_B
+# ...
+
+# 在 guest 读取 tty1 屏幕内容
+sudo python3 - &lt;&lt;&#x27;PY&#x27;
+d = open(&#x27;&#x2F;dev&#x2F;vcs1&#x27;, &#x27;rb&#x27;).read().decode(&#x27;latin1&#x27;)
+print([d[i:i+160].rstrip() for i in range(0, len(d), 160) if d[i:i+160].strip()][-1])
+PY
+</code></pre>
+<p>结果经常只出现最后两个字符：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">guest login: ef
+</code></pre>
+<p>而同样的方式向 <code>tty3</code>、<code>tty4</code> 发送 <code>abcdef</code>，可以完整显示：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">guest login: abcdef
+</code></pre>
+<p>为了排除 agetty 本身，还试过停掉 <code>getty@tty1</code>，自己用 raw reader 直接读 <code>/dev/tty1</code>：依然只能收到部分字符。这说明问题在 guest 内核的 <strong>tty1 输入路径</strong>：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">SPICE &#x2F; 键盘事件
+  → input&#x2F;evdev        ✅ 完整到达
+  → VT 键盘 handler → tty1 flip buffer → n_tty 接收队列   ❌ 丢字符
+  → tty read queue → agetty&#x2F;login
+</code></pre>
+<h2 id="3-zao-qi-wu-pan">3. 早期误判</h2>
+<p>最初曾怀疑宿主机青简 IBus 旧版本的键序问题（<code>zbus</code> 默认 <code>spawn = true</code> 导致的按键乱序），并检查过 <code>virt-viewer</code> 进程确实加载了 <code>im-ibus.so</code>。但：</p>
+<ul>
+<li>通过 <code>virsh send-key</code> 完全绕过宿主机输入法和 virt-viewer，guest 的 tty1 依然丢字符；</li>
+<li>其他 VT 和 SSH pty 都正常；</li>
+<li>宿主机输入法本身的单次调用延迟只有毫秒级。</li>
+</ul>
+<p>所以输入法相关的怀疑被排除。另一个容易误判的点是：用 bpftrace 观察 <code>tty_buffer</code> 时看到 <code>used &gt; size</code>，但不能直接当成越界——<code>flags=false</code> 时 buffer 容量是 <code>2 * size</code>（字符区和 flags 区布局不同），需要结合 <code>flags</code> 字段判断。</p>
+<h1 id="di-er-lun-ding-wei-dao-nei-he-vt-flip-buffer-jing-zheng">第二轮：定位到内核 VT flip buffer 竞争</h1>
+<h2 id="1-shou-kong-fu-xian">1. 受控复现</h2>
+<p>guest 是 Linux <code>6.12.63</code>，检查 CVE 信息发现这个版本受 <strong>CVE-2026-143009</strong> 影响：</p>
+<blockquote>
+<p><code>vt: serialise the producers of the flip buffer</code></p>
+</blockquote>
+<p>虚拟终端的 flip buffer 有两个写入路径，但两者没有共享同一把锁：</p>
+<ul>
+<li>键盘路径：<code>put_queue()</code> / <code>puts_queue()</code> / <code>fn_send_intr()</code>，运行在 <code>kbd_event_lock</code> 下；</li>
+<li>终端应答路径：<code>respond_string()</code>，当程序向控制台写入光标位置查询（如 <code>ESC[6n</code>）等转义序列时，把终端应答写回输入队列，运行在 <code>console_lock</code> 下。</li>
+</ul>
+<p>两者最终都调用 <code>tty_insert_flip_*()</code> 写同一个 <code>tty_port-&gt;buf</code>，会出现：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">keyboard handler                respond_string()
+================                ================
+room check passes
+                                room check passes
+memcpy() to offset used
+used += len
+                                memcpy() to offset used
+                                used += len
+                                  &#x2F;* 写入位置越过缓冲区 *&#x2F;
+</code></pre>
+<p>在 live guest 上写了一个受控复现程序，验证这条路径：</p>
+<ul>
+<li>通过 <code>/dev/uinput</code> 创建虚拟键盘，连续注入 45 个 <code>KEY_A</code>；</li>
+<li>同时向一个全新的虚拟终端 <code>/dev/ttyN</code> 写入 45 次 <code>ESC[6n</code>；</li>
+<li>用 raw reader 从同一个 <code>/dev/ttyN</code> 读取所有输入字节并统计；</li>
+<li>每次换一个未使用过的 VT，并限制单次总字节数，避免把内存写坏，只观察数据竞争导致的数据覆盖/丢失。</li>
+</ul>
+<p>对照组：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">keys-only:     rxlen=45  a=45  valid_reports=0   bad=0
+reports-only:  rxlen=270 valid_reports=45        bad=0
+</code></pre>
+<p>并发组在多次测试中出现确定性损坏：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">tty58: rxlen=307  a=44  valid_reports=42  bad=11
+tty59: rxlen=309  a=45  valid_reports=44  bad=0    # 一个 6 字节应答整体丢失
+tty52: rxlen=300  a=45  valid_reports=40  bad=15
+</code></pre>
+<p>损坏的十六进制流中可以看到 ESC 字节被覆盖、插入 NUL 等情况：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">正常：61 1b 5b 31 3b 31 52   # &#x27;a&#x27; + ESC[1;1R
+损坏：61 61 5b 31 3b 31 52   # 0x1b 被覆盖
+      52 00 61              # 插入 0x00
+</code></pre>
+<p>同时在线打开了 KFENCE（不需要重启）：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">echo 100 | sudo tee &#x2F;sys&#x2F;module&#x2F;kfence&#x2F;parameters&#x2F;sample_interval
+sudo dmesg | grep kfence
+# kfence: initialized - using 2097152 bytes for 255 objects
+</code></pre>
+<p>受控测试刻意没有触发越界写；但上面的数据损坏已经直接证明：<strong>无锁的两个 producer 会在同一个 flip buffer 上互相覆盖/丢字节</strong>，这就是登录控制台丢字的机制。CVE 描述里还指出，一旦 <code>used</code> 越界并发生无符号回绕，后续插入会持续写到缓冲区之外，破坏 tty 状态，因此故障可以持续存在，表现为反复丢键、乱序，直到 tty 实例被重新初始化或重启。</p>
+<h2 id="2-xiu-fu-ban-ben">2. 修复版本</h2>
+<p>上游修复 commit：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">5d1d814408c1c8e797031eac8ddd40de1a9e8e93  vt: serialise the producers of the flip buffer
+</code></pre>
+<p>修复方式是在 <code>put_queue()</code>、<code>puts_queue()</code>、<code>fn_send_intr()</code> 和 <code>respond_string()</code> 中获取 <code>port-&gt;lock</code>（关中断），把 flip buffer 的写入与 push 串行化。</p>
+<p>修复进入的内核版本包括：</p>
+<ul>
+<li>6.12.120</li>
+<li>6.15 / 6.6 / 6.1 等对应 stable 分支</li>
+</ul>
+<p>Debian 13 的 apt 源中当时最新候选内核为 <code>6.12.117-1</code>，仍低于该修复版本；升级时需要确认实际安装的内核 changelog/源码中包含上述 commit。</p>
+<h1 id="chu-zhi">处置</h1>
+<h2 id="1-lin-shi-zai-xian-hui-fu-tty1">1. 临时在线恢复 tty1</h2>
+<p>不重启 guest 也可以先重置 tty1：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash"># 先把前台 VT 切走，避免 tty1 仍处于激活状态
+sudo chvt 3
+
+# 在 tty1 非激活时重启 getty，释放并重新初始化 tty1 状态
+sudo systemctl stop getty@tty1
+sudo systemctl start getty@tty1
+
+# 切回 tty1
+sudo chvt 1
+</code></pre>
+<p>实测在 tty1 激活状态下直接 <code>systemctl restart getty@tty1</code> 不一定能清掉异常状态；先切走再 stop/start 才可靠。注意这只是临时恢复，只要内核缺陷还在，后续再次触发时仍可能复发。</p>
+<h2 id="2-che-di-xiu-fu">2. 彻底修复</h2>
+<ul>
+<li>将 guest 内核升级到包含 <code>vt: serialise the producers of the flip buffer</code> 修复的版本（&gt;= 6.12.120，或发行版回移了补丁的内核）；</li>
+<li>重启进入新内核；</li>
+<li>在修复前避免把虚拟机当生产控制台长时间使用 <code>tty1</code>，或使用 SSH / 其他 VT 作为临时入口。</li>
+</ul>
+<h1 id="zong-jie">总结</h1>
+<p>这次排查真正花时间的部分不是找到 CVE，而是先证明“不是显示、不是输入法、不是 virt-viewer、不是网络”，再把问题缩小到 guest 内核 tty1：</p>
+<ol>
+<li><code>event0</code> 完整收到按键 → 排除宿主机输入法和 SPICE 传输；</li>
+<li>只有 <code>tty1</code> 丢字符、其他 VT 正常 → 排除整个键盘子系统；</li>
+<li>用自己的 raw reader / uinput + 终端查询序列复现数据损坏 → 定位到 VT flip buffer 无锁并发；</li>
+<li>对应内核版本 <code>6.12.63</code> 落在 CVE-2026-143009 影响范围，修复版本为 6.12.120。</li>
+</ol>
+<p>经验教训：</p>
+<ul>
+<li>看到“卡顿”不要先假设是延迟，也可能是部分事件被静默丢弃并覆盖；</li>
+<li>绕过上层（输入法、查看器）做最小化复现，比盯着客户端日志更有效；</li>
+<li>内核问题可以先在线开 KFENCE / bpftrace 取证，不必第一时间重启丢失现场；</li>
+<li>修复前在线重启 getty 只能治标，确认根因后还是要升级内核。</li>
+</ul>
+
+      <nav>
+        <div>
+          <a href="https://blog.juzhong.asia/2026/12/serial-console-tty-troubleshooting/">&#8249; Linux 串口 Console 与 TTY 排错笔记：从 UEFI、GRUB 到 tty0 和 vcs</a>
+        </div>
+        <div>
+          <a href="https://blog.juzhong.asia/2026/12/qingjian-shift-release-stuck/"> 青简输入法吃掉 Shift 抬起：一个修饰键事件如何让 kitty 的 Ctrl 组合键变成终端快捷键 &#8250;</a>
+        </div>
+      </nav>
+    </article>
+
+    <div class="sblock">
+      <div class="blockdiv sticky">
+        <a class="b s150" href="#">索引</a>
+        <div>
+          <a href="#xian-xiang">现象</a>
+        </div>
+        <div>
+          <a href="#huan-jing">环境</a>
+        </div>
+        <div>
+          <a href="#di-yi-lun-xian-pai-chu-shu-ru-fa-spice-he-wang-luo">第一轮：先排除输入法、SPICE 和网络</a>
+        </div>
+        <div class="hpad">
+          <a href="#1-que-ren-bu-shi-xian-shi-xuan-ran-huo-wang-luo-yan-chi"><small>- 1. 确认不是显示渲染或网络延迟</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#2-rao-guo-virt-viewer-zhi-jie-zai-guest-li-guan-cha"><small>- 2. 绕过 virt-viewer，直接在 guest 里观察</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#3-zao-qi-wu-pan"><small>- 3. 早期误判</small></a>
+        </div>
+        <div>
+          <a href="#di-er-lun-ding-wei-dao-nei-he-vt-flip-buffer-jing-zheng">第二轮：定位到内核 VT flip buffer 竞争</a>
+        </div>
+        <div class="hpad">
+          <a href="#1-shou-kong-fu-xian"><small>- 1. 受控复现</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#2-xiu-fu-ban-ben"><small>- 2. 修复版本</small></a>
+        </div>
+        <div>
+          <a href="#chu-zhi">处置</a>
+        </div>
+        <div class="hpad">
+          <a href="#1-lin-shi-zai-xian-hui-fu-tty1"><small>- 1. 临时在线恢复 tty1</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#2-che-di-xiu-fu"><small>- 2. 彻底修复</small></a>
+        </div>
+        <div>
+          <a href="#zong-jie">总结</a>
+        </div>
+      </div>
+    </div>
+  </main>
+  <footer>
+    <div class="c">
+      <nav class="tpad"><div></div></nav>
+      <p> &copy; <span id="year">2026</span> 墨雪天琊</p>
+      <p>Powered by <a href="https://www.getzola.org/" target="_blank">Zola</a> & <a href="https://github.com/jieiku/abridge/" target="_blank">Abridge</a></p>
+    </div>
+  </footer><span class="topout">
+<span class="topleft"> </span><a href="#" class="top" title="Back to Top"><i class="svgs svgh angu"></i></a>
+</span>
+</body>
+</html>

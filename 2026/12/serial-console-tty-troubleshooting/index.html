@@ -1,0 +1,414 @@
+
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <script src="https://blog.juzhong.asia/js/theme.min.js"></script>
+  <link rel="stylesheet" href="https://blog.juzhong.asia/abridge.css?h=11008b611808be942688" />
+  <link rel="stylesheet" href="https://blog.juzhong.asia/extra.css?h=c4e7981c56f052b93039" />
+  <meta charset="utf-8" />
+  <meta http-equiv="x-ua-compatible" content="ie=edge" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="base" content="https://blog.juzhong.asia" />
+  <meta name="HandheldFriendly" content="True" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="alternate" type="application/atom+xml" title="墨雪天琊 Atom Feed" href="https://blog.juzhong.asia/atom.xml" />
+  <meta name="robots" content="index, follow" />
+  <meta name="googlebot" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
+  <meta name="bingbot" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
+  <title>Linux 串口 Console 与 TTY 排错笔记：从 UEFI、GRUB 到 tty0 和 vcs | 墨雪天琊</title>
+  <meta name="copyright" content="墨雪天琊" />
+  <meta name="description" content="梳理串口 Console 链路（UEFI、GRUB、内核 earlycon）与 &#x2F;dev&#x2F;tty、tty0、tty1、vcs 的区别，解释 tee &#x2F;dev&#x2F;tty0 为何看不到输出。" />
+  <link rel="canonical" href="https://blog.juzhong.asia/2026/12/serial-console-tty-troubleshooting/" />
+  <meta property="og:url" content="https://blog.juzhong.asia/2026/12/serial-console-tty-troubleshooting/" />
+  <meta name="twitter:url" content="https://blog.juzhong.asia/2026/12/serial-console-tty-troubleshooting/" />
+  <meta property="og:description" content="梳理串口 Console 链路（UEFI、GRUB、内核 earlycon）与 &#x2F;dev&#x2F;tty、tty0、tty1、vcs 的区别，解释 tee &#x2F;dev&#x2F;tty0 为何看不到输出。" />
+  <meta name="twitter:description" content="梳理串口 Console 链路（UEFI、GRUB、内核 earlycon）与 &#x2F;dev&#x2F;tty、tty0、tty1、vcs 的区别，解释 tee &#x2F;dev&#x2F;tty0 为何看不到输出。" />
+  <meta property="og:title" content="Linux 串口 Console 与 TTY 排错笔记：从 UEFI、GRUB 到 tty0 和 vcs | 墨雪天琊" />
+  <meta name="twitter:title" content="Linux 串口 Console 与 TTY 排错笔记：从 UEFI、GRUB 到 tty0 和 vcs | 墨雪天琊" />
+  <meta name="twitter:card" content="summary" />
+  <meta property="og:site_name" content="墨雪天琊" />
+  <meta property="og:locale" content="zh_CN" />
+  <meta property="og:type" content="website" />
+  <meta property="og:updated_time" content="2026-12-24" />
+  <script defer src="https://talk.hyvor.com/embed/embed.js" type="module"></script>
+  <script defer src="https://blog.juzhong.asia/js/theme_button.js?h=12a31e87fcbe7a55e953"></script>
+  <script defer src="https://blog.juzhong.asia/js/email.js?h=ee3dd742e11c5014fdef"></script>
+  <script defer src="https://blog.juzhong.asia/js/codecopy.js?h=0a54f99e682443925d3a"></script>
+  <script defer src="https://blog.juzhong.asia/js/elasticlunr.min.js?h=4f648b9e42abdef9c436"></script>
+  <script defer src="https://blog.juzhong.asia/search_index.en.js?h=fbe87f0d3853a837e307"></script>
+  <script defer src="https://blog.juzhong.asia/js/searchjava.js?h=afc943710b713d57871a"></script>
+  <noscript><link rel="stylesheet" href="https://blog.juzhong.asia/nojs.css" /></noscript>
+</head>
+<body>
+  <header>
+    <nav>
+      <div><big><a href="https://blog.juzhong.asia" title="墨雪天琊">墨雪天琊</a></big></div>
+      <div>
+
+        <div>
+          <ul><li><a class="s110" href="https://blog.juzhong.asia/"> 首页 </a></li><li><a class="s110" href="https://blog.juzhong.asia/archive/"> 归档 </a></li><li><a class="s110" href="https://blog.juzhong.asia/updated/"> 最近更新 </a></li><li><a class="s110" href="https://blog.juzhong.asia/tags/"> 标签 </a></li><li><a class="s110" href="https://blog.juzhong.asia/search/"> 搜索 </a></li><li><a class="s110" href="https://blog.juzhong.asia/obsidian/"> 摘录 </a></li><li><i type="reset" id="mode" class="js svgs adjust"></i></ul>
+        </div>
+
+        <div>
+          <div>
+            <form autocomplete=off class="js" name="goSearch" id="searchbox">
+              <div class="searchd">
+                <input id="searchinput" type="text" placeholder="搜索" title="Search" />
+                <button type="submit" title="Search" class="svgs svgm search"></button>
+              </div>
+              <div class="results"><div id="suggestions"></div></div>
+            </form>
+          </div>
+        </div>
+
+      </div>
+    </nav>
+  </header>
+  <main>
+    <article>
+      <h1><a href="https://blog.juzhong.asia/2026/12/serial-console-tty-troubleshooting/">Linux 串口 Console 与 TTY 排错笔记：从 UEFI、GRUB 到 tty0 和 vcs</a></h1>
+
+      <span class="s95"> <span class="rpad"></span> 十二月 24, 2026 <span class="rpad"></span> [<a href="https://blog.juzhong.asia/categories/linux-yu-xi-tong/">Linux 与系统</a>] #<a href="https://blog.juzhong.asia/tags/linux/">Linux</a>  #<a href="https://blog.juzhong.asia/tags/console/">console</a>  #<a href="https://blog.juzhong.asia/tags/tty/">TTY</a>  #<a href="https://blog.juzhong.asia/tags/serial/">serial</a> </span>
+
+    
+
+
+<blockquote>
+<p>一次关于「为什么串口看不到 kernel 输出」「tty0 到底是不是屏幕」「tee /dev/tty0 为什么没输出」的完整梳理。</p>
+</blockquote>
+<h2 id="zhai-yao">摘要</h2>
+<p>Linux 的串口输出和 TTY 体系很容易混在一起：</p>
+<ul>
+<li>串口输出不是插上线就能看到，尤其是 <strong>USB 转串口看 kernel 早期日志</strong>；</li>
+<li>GRUB 和 UEFI 也支持串口输出，但配置阶段完全不同；</li>
+<li><code>/dev/tty</code>、<code>/dev/tty0</code>、<code>/dev/tty1</code> 名字相似，语义差别很大；</li>
+<li><code>tee /dev/tty0</code> 的输出可能来自 <code>tee</code> 的 stdout，而不是 <code>/dev/tty0</code> 本身；</li>
+<li><code>/dev/vcs1</code> 可以读取 <code>tty1</code> 的屏幕字符内容；</li>
+<li>图形化系统中，<code>tty1</code> 通常由显示管理器接管，不再是普通文本登录终端。</li>
+</ul>
+<p>本文按启动链路和常见误区整理一遍。</p>
+<hr />
+<h2 id="1-chuan-kou-shu-chu-dao-di-jie-dao-na-li">1. 串口输出到底接到哪里？</h2>
+<p>串口 UART 输出本身只是电信号，需要有一个「终端」接收并显示。</p>
+<p>常见有三种接法：</p>
+<ol>
+<li>
+<p><strong>另一台电脑 + USB 转串口线</strong></p>
+<ul>
+<li>最通用；</li>
+<li>用 <code>screen</code>、<code>minicom</code>、PuTTY 等打开串口；</li>
+<li>可以记录日志、交互登录。</li>
+</ul>
+</li>
+<li>
+<p><strong>带屏幕的专用串口调试器</strong></p>
+<ul>
+<li>内置小屏幕，直接显示串口内容；</li>
+<li>不需要额外电脑；</li>
+<li>适合现场调试和便携场景。</li>
+</ul>
+</li>
+<li>
+<p><strong>DIY 独立串口终端</strong></p>
+<ul>
+<li>例如基于 Raspberry Pi Pico 制作；</li>
+<li>可输出到 HDMI/VGA；</li>
+<li>适合喜欢折腾的开发者。</li>
+</ul>
+</li>
+</ol>
+<p>所以，串口输出<strong>不一定非要另一台电脑</strong>，但传统上最常用还是电脑加终端软件。</p>
+<hr />
+<h2 id="2-wei-shen-me-usb-zhuan-chuan-kou-kan-bu-dao-kernel-zao-qi-shu-chu">2. 为什么 USB 转串口看不到 kernel 早期输出？</h2>
+<p>这是本文最容易踩的坑。</p>
+<p>USB 转串口芯片常见有 PL2303、FTDI、CH340 等。问题在于：</p>
+<ul>
+<li>这些驱动通常以<strong>内核模块</strong>形式加载；</li>
+<li>kernel 启动早期，模块还没加载，<code>/dev/ttyUSB0</code> 还不存在；</li>
+<li>此时内核日志已经输出了一部分，自然接不住。</li>
+</ul>
+<p>要捕获 kernel 早期输出，关键条件有两个：</p>
+<h3 id="2-1-qu-dong-yao-bian-yi-jin-nei-he">2.1 驱动要编译进内核</h3>
+<p>目标内核需要类似：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">CONFIG_USB_SERIAL_CONSOLE=y
+CONFIG_USB_SERIAL_PL2303=y
+CONFIG_USB_SERIAL_FTDI_SIO=y
+</code></pre>
+<p>注意是 <code>=y</code>，不是 <code>=m</code>。</p>
+<p>检查：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">zcat &#x2F;proc&#x2F;config.gz | grep CONFIG_USB_SERIAL_CONSOLE
+</code></pre>
+<p>如果输出是 <code>=y</code>，才有基础条件。如果是 <code>=m</code> 或没有，通常需要重新编译内核。</p>
+<h3 id="2-2-shi-yong-earlycon">2.2 使用 <code>earlycon</code></h3>
+<p>内核命令行里可以加 <code>earlycon</code>，让内核在极早期尝试初始化串口。</p>
+<p>示例：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">console=ttyUSB0,115200n8 console=tty0 earlycon=usb_serial,0x1a86,0x7523,115200n8
+</code></pre>
+<p>其中 <code>0x1a86:0x7523</code> 是 USB 设备的 VID/PID，可以通过 <code>lsusb</code> 查看。</p>
+<p>部分内核或补丁版本也提供更简化的写法：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">earlycon=ttyUSB0,115200n8
+</code></pre>
+<p>是否支持取决于内核对 <code>earlycon</code> 名称的解析，不能一概而论。</p>
+<h3 id="2-3-grub-pei-zhi-shi-li">2.3 GRUB 配置示例</h3>
+<p>编辑 <code>/etc/default/grub</code>：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">GRUB_CMDLINE_LINUX=&quot;console=ttyUSB0,115200n8 console=tty0&quot;
+</code></pre>
+<p>然后更新 GRUB：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">sudo update-grub
+</code></pre>
+<p>注意：把 <code>ttyUSB0</code> 放在 <code>tty0</code> 前面，有助于早期输出和 panic 信息优先走 USB 串口。</p>
+<hr />
+<h2 id="3-grub-he-uefi-ye-neng-chuan-kou-shu-chu-ma">3. GRUB 和 UEFI 也能串口输出吗？</h2>
+<p>可以，但它们是两个不同阶段。</p>
+<h3 id="3-1-grub-yin-dao-cai-dan-jie-duan">3.1 GRUB：引导菜单阶段</h3>
+<p>GRUB 可以通过串口输出引导菜单，甚至交互选择。</p>
+<p>编辑 <code>/etc/default/grub</code>，加入：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">GRUB_SERIAL_COMMAND=&quot;serial --unit=0 --speed=115200 --word=8 --parity=no --stop=1&quot;
+GRUB_TERMINAL=&quot;serial console&quot;
+</code></pre>
+<p>然后：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">sudo update-grub
+</code></pre>
+<p>GRUB 的串口配置和内核的 <code>console=</code> 是独立的。两边都要配，才能从 GRUB 菜单一路看到 kernel 日志。</p>
+<h3 id="3-2-uefi-gu-jian-jie-duan">3.2 UEFI：固件阶段</h3>
+<p>UEFI 的串口输出由主板固件控制，通常在 BIOS 设置里找：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">Console Redirection
+Serial Port Console Redirection
+</code></pre>
+<p>开启后，UEFI 自检和初始化信息可以从串口输出。</p>
+<p>但要注意：UEFI 标准并不强制所有主板实现这个功能。消费级主板经常没有这个选项，服务器、工控机更常见。</p>
+<hr />
+<h2 id="4-mei-you-chuan-kou-ying-jian-hui-zen-yang-duo-ge-chuan-kou-you-hui-zen-yang">4. 没有串口硬件会怎样？多个串口又会怎样？</h2>
+<h3 id="4-1-zhu-ban-mei-you-chuan-kou">4.1 主板没有串口</h3>
+<ul>
+<li><strong>GRUB</strong>：通常会报错，例如 <code>serial port 'com0' isn't found</code>，但一般继续启动。</li>
+<li><strong>UEFI</strong>：多数固件会安静回退到本地显示。</li>
+<li><strong>Linux 内核</strong>：指定不存在的 <code>console=ttyS0</code> 通常会静默回退，但用户空间可能反复尝试启动 <code>serial-getty@ttyS0.service</code>，造成无效重试。</li>
+</ul>
+<p>所以没有串口硬件时，最好移除相关配置，避免后台噪声。</p>
+<h3 id="4-2-cun-zai-duo-ge-chuan-kou">4.2 存在多个串口</h3>
+<ul>
+<li><strong>GRUB</strong>：可以用分号配置多个串口命令。</li>
+<li><strong>UEFI</strong>：通常一次只能激活一个串口重定向。</li>
+<li><strong>Linux 内核</strong>：
+<ul>
+<li>不同类型控制台可以同时输出，例如 <code>console=ttyS0,115200 console=tty0</code>；</li>
+<li>相同类型多个串口时，内核日志通常只发往第一个成功注册的设备；</li>
+<li><code>/dev/console</code> 通常关联到最后一个成功注册的控制台设备。</li>
+</ul>
+</li>
+</ul>
+<hr />
+<h2 id="5-grub-shi-elf-cheng-xu-ma">5. GRUB 是 ELF 程序吗？</h2>
+<p>不能简单回答「是」或「不是」。</p>
+<table><thead><tr><th>组件/场景</th><th>格式</th></tr></thead><tbody>
+<tr><td>GRUB 内部模块 <code>.mod</code></td><td>通常是 ELF 可重定位目标文件</td></tr>
+<tr><td>BIOS 启动镜像 <code>boot.img</code> / <code>core.img</code></td><td>原始二进制/混合镜像，不是标准 ELF</td></tr>
+<tr><td>UEFI 下的 <code>grubx64.efi</code></td><td>PE/COFF 格式，类似 Windows <code>.exe</code></td></tr>
+</tbody></table>
+<p>所以：</p>
+<ul>
+<li>GRUB 的内部模块生态使用 ELF；</li>
+<li>BIOS 模式下最终启动镜像不是 ELF；</li>
+<li>UEFI 模式下 GRUB 是 PE/COFF 格式的 EFI 应用程序。</li>
+</ul>
+<hr />
+<h2 id="6-dev-tty-dev-tty0-dev-tty1-dao-di-shen-me-guan-xi">6. <code>/dev/tty</code>、<code>/dev/tty0</code>、<code>/dev/tty1</code> 到底什么关系？</h2>
+<p>这是最容易混淆的地方。</p>
+<table><thead><tr><th>设备</th><th>含义</th></tr></thead><tbody>
+<tr><td><code>/dev/tty</code></td><td>当前进程的控制终端别名</td></tr>
+<tr><td><code>/dev/tty0</code></td><td>当前前台虚拟控制台的动态别名</td></tr>
+<tr><td><code>/dev/tty1</code></td><td>第一个虚拟控制台，固定设备节点</td></tr>
+<tr><td><code>/dev/console</code></td><td>系统控制台，由内核 <code>console=</code> 参数决定</td></tr>
+</tbody></table>
+<h3 id="6-1-dev-tty-bu-shi-dev-tty0">6.1 <code>/dev/tty</code> 不是 <code>/dev/tty0</code></h3>
+<p><code>/dev/tty</code> 指向当前进程的控制终端：</p>
+<ul>
+<li>在 <code>tty1</code> 登录，它指向 <code>tty1</code>；</li>
+<li>SSH 登录，它指向 <code>/dev/pts/N</code>；</li>
+<li>串口登录，它可能指向 <code>/dev/ttyS0</code>；</li>
+<li>守护进程没有控制终端时，打开会失败。</li>
+</ul>
+<h3 id="6-2-dev-tty0-shi-dang-qian-qian-tai-vt-de-bie-ming">6.2 <code>/dev/tty0</code> 是当前前台 VT 的别名</h3>
+<p>它不是「第 0 个虚拟控制台」，而是动态指向当前正在屏幕前台的虚拟控制台：</p>
+<ul>
+<li>当前前台是 <code>tty1</code>，<code>/dev/tty0</code> 指向 <code>tty1</code>；</li>
+<li>按 <code>Ctrl+Alt+F2</code> 切到 <code>tty2</code>，<code>/dev/tty0</code> 指向 <code>tty2</code>；</li>
+<li>切回 <code>tty1</code>，又指向 <code>tty1</code>。</li>
+</ul>
+<p>而 <code>tty1</code>、<code>tty2</code> 是固定设备节点。</p>
+<hr />
+<h2 id="7-wei-shen-me-echo-hello-sudo-tee-dev-tty0-hui-zhi-jie-xian-shi">7. 为什么 <code>echo .hello | sudo tee /dev/tty0</code> 会直接显示？</h2>
+<p>命令：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">echo .hello | sudo tee &#x2F;dev&#x2F;tty0
+</code></pre>
+<p><code>tee</code> 的语义是：从 stdin 读数据，同时写到 <strong>stdout</strong> 和指定文件。</p>
+<p>所以它做了两件事：</p>
+<ol>
+<li>把 <code>.hello</code> 写到 stdout，也就是你当前 shell 的终端；</li>
+<li>把 <code>.hello</code> 写到 <code>/dev/tty0</code>。</li>
+</ol>
+<p>如果你当前就在本机某个虚拟控制台上操作，<code>/dev/tty0</code> 正好指向你眼前的屏幕，于是看起来像「直接追加到了终端」。</p>
+<p>如果只想观察 <code>/dev/tty0</code> 的效果，抑制 <code>tee</code> 的 stdout：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">echo .hello | sudo tee &#x2F;dev&#x2F;tty0 &gt;&#x2F;dev&#x2F;null
+</code></pre>
+<p>或者：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">sudo sh -c &#x27;echo .hello &gt; &#x2F;dev&#x2F;tty0&#x27;
+</code></pre>
+<hr />
+<h2 id="8-wei-shen-me-tee-dev-tty0-dev-null-hou-zhong-duan-mei-you-shu-chu">8. 为什么 <code>tee /dev/tty0 &gt;/dev/null</code> 后终端没有输出？</h2>
+<p>命令：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">echo .hello | sudo tee &#x2F;dev&#x2F;tty0 &gt;&#x2F;dev&#x2F;null
+</code></pre>
+<ul>
+<li><code>tee</code> 的 stdout 被重定向到 <code>/dev/null</code>，丢弃；</li>
+<li><code>/dev/tty0</code> 写入的是<strong>当前前台虚拟控制台</strong>。</li>
+</ul>
+<p>查看当前前台 VT：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">cat &#x2F;sys&#x2F;class&#x2F;tty&#x2F;tty0&#x2F;active
+sudo fgconsole
+</code></pre>
+<p>如果输出是 <code>tty1</code> / <code>1</code>，说明 <code>/dev/tty0</code> 实际写到了 <code>tty1</code>。</p>
+<p>而你当前 shell 很可能在图形终端或 SSH 的伪终端 <code>/dev/pts/N</code> 里，不是 <code>tty1</code>。所以当前终端看不到输出是正常的。</p>
+<p>可以检查 <code>tty1</code> 屏幕字符内容：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">sudo cat &#x2F;dev&#x2F;vcs1 | tail
+</code></pre>
+<hr />
+<h2 id="9-dev-vcs1-shi-shen-me">9. <code>/dev/vcs1</code> 是什么？</h2>
+<p><code>/dev/vcs1</code> 是 <code>tty1</code> 虚拟控制台屏幕内容的字符设备。</p>
+<p>可以理解为：<strong><code>tty1</code> 当前屏幕显示的文本快照</strong>。</p>
+<ul>
+<li><code>/dev/vcsN</code> 对应 <code>/dev/ttyN</code> 的屏幕字符；</li>
+<li><code>/dev/vcs0</code> 是当前前台 VT 屏幕内容的动态别名；</li>
+<li><code>/dev/vcsaN</code> 除了字符，还包含颜色、属性、屏幕尺寸和光标位置等信息。</li>
+</ul>
+<p>常用方式：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">sudo cat &#x2F;dev&#x2F;vcs1 &gt; tty1_screen.txt
+</code></pre>
+<p>因为 <code>vcs</code> 输出不包含换行符，内容可能连在一起，通常需要后续处理。</p>
+<hr />
+<h2 id="10-tu-xing-hua-xi-tong-zhong-huan-you-cheng-xu-du-qu-tty1-ma">10. 图形化系统中，还有程序读取 <code>tty1</code> 吗？</h2>
+<p>在典型图形化系统中，启动完成后，<code>tty1</code> 通常会被显示管理器接管，例如 GDM、SDDM、LightDM。</p>
+<p>这意味着：</p>
+<ul>
+<li><code>Ctrl+Alt+F1</code> 看到的通常是图形登录界面或锁屏界面；</li>
+<li>传统 <code>getty@tty1.service</code> 通常会与显示管理器冲突，被停止或屏蔽；</li>
+<li>图形终端窗口使用的是伪终端 <code>/dev/pts/N</code>，和 <code>tty1</code> 无关。</li>
+</ul>
+<p>所以常规情况下，<strong>没有普通用户空间程序会把 <code>tty1</code> 当作文本终端持续读取</strong>。</p>
+<p>但可以通过底层方式获取当前画面，例如：</p>
+<ul>
+<li>读取 <code>/dev/fb0</code> 帧缓冲截屏；</li>
+<li>使用 VNC 的 rawfb 模式查看当前控制台；</li>
+<li>手动 <code>sudo cat /dev/tty1</code> 或读取 <code>/dev/vcs1</code>。</li>
+</ul>
+<hr />
+<h2 id="zong-jie">总结</h2>
+<p>一条完整的串口 Console 链路，通常需要：</p>
+<ol>
+<li><strong>UEFI</strong>：如果主板支持，开启 Console Redirection；</li>
+<li><strong>GRUB</strong>：配置 <code>GRUB_SERIAL_COMMAND</code> 和 <code>GRUB_TERMINAL</code>；</li>
+<li><strong>内核</strong>：配置 <code>console=</code>，必要时加 <code>earlycon</code>；</li>
+<li><strong>USB 转串口</strong>：驱动尽量编译进内核，而不是模块；</li>
+<li><strong>用户空间</strong>：确保 <code>serial-getty</code> 配置合理，避免无串口时反复重试。</li>
+</ol>
+<p>而 TTY 侧记住三句话：</p>
+<ul>
+<li><code>/dev/tty</code> 是当前进程的控制终端；</li>
+<li><code>/dev/tty0</code> 是当前前台虚拟控制台的动态别名；</li>
+<li><code>/dev/tty1</code> 是固定的第一个虚拟控制台，图形模式下可能被显示管理器接管。</li>
+</ul>
+<p>理解这些区别后，串口看不到日志、<code>tee /dev/tty0</code> 没输出、<code>vcs1</code> 是什么这类问题，就都能顺着启动链路和 TTY 关系定位了。</p>
+
+      <nav>
+        <div>
+          <a href="https://blog.juzhong.asia/2026/12/offline-license-ca-vs-direct-pubkey/">&#8249; 离线 License 的两种证书认证方式：单级 CA 与直接内置厂商公钥</a>
+        </div>
+        <div>
+          <a href="https://blog.juzhong.asia/2026/12/vt-flip-buffer-race/"> 虚拟控制台输入卡顿丢字：VT flip buffer 竞争（CVE-2026-143009）排查 &#8250;</a>
+        </div>
+      </nav>
+    </article>
+
+    <div class="sblock">
+      <div class="blockdiv sticky">
+        <a class="b s150" href="#">索引</a>
+        <div>
+          <a href="#zhai-yao">摘要</a>
+        </div>
+        <div>
+          <a href="#1-chuan-kou-shu-chu-dao-di-jie-dao-na-li">1. 串口输出到底接到哪里？</a>
+        </div>
+        <div>
+          <a href="#2-wei-shen-me-usb-zhuan-chuan-kou-kan-bu-dao-kernel-zao-qi-shu-chu">2. 为什么 USB 转串口看不到 kernel 早期输出？</a>
+        </div>
+        <div class="hpad">
+          <a href="#2-1-qu-dong-yao-bian-yi-jin-nei-he"><small>- 2.1 驱动要编译进内核</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#2-2-shi-yong-earlycon"><small>- 2.2 使用 earlycon</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#2-3-grub-pei-zhi-shi-li"><small>- 2.3 GRUB 配置示例</small></a>
+        </div>
+        <div>
+          <a href="#3-grub-he-uefi-ye-neng-chuan-kou-shu-chu-ma">3. GRUB 和 UEFI 也能串口输出吗？</a>
+        </div>
+        <div class="hpad">
+          <a href="#3-1-grub-yin-dao-cai-dan-jie-duan"><small>- 3.1 GRUB：引导菜单阶段</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#3-2-uefi-gu-jian-jie-duan"><small>- 3.2 UEFI：固件阶段</small></a>
+        </div>
+        <div>
+          <a href="#4-mei-you-chuan-kou-ying-jian-hui-zen-yang-duo-ge-chuan-kou-you-hui-zen-yang">4. 没有串口硬件会怎样？多个串口又会怎样？</a>
+        </div>
+        <div class="hpad">
+          <a href="#4-1-zhu-ban-mei-you-chuan-kou"><small>- 4.1 主板没有串口</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#4-2-cun-zai-duo-ge-chuan-kou"><small>- 4.2 存在多个串口</small></a>
+        </div>
+        <div>
+          <a href="#5-grub-shi-elf-cheng-xu-ma">5. GRUB 是 ELF 程序吗？</a>
+        </div>
+        <div>
+          <a href="#6-dev-tty-dev-tty0-dev-tty1-dao-di-shen-me-guan-xi">6. &#x2F;dev&#x2F;tty、&#x2F;dev&#x2F;tty0、&#x2F;dev&#x2F;tty1 到底什么关系？</a>
+        </div>
+        <div class="hpad">
+          <a href="#6-1-dev-tty-bu-shi-dev-tty0"><small>- 6.1 &#x2F;dev&#x2F;tty 不是 &#x2F;dev&#x2F;tty0</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#6-2-dev-tty0-shi-dang-qian-qian-tai-vt-de-bie-ming"><small>- 6.2 &#x2F;dev&#x2F;tty0 是当前前台 VT 的别名</small></a>
+        </div>
+        <div>
+          <a href="#7-wei-shen-me-echo-hello-sudo-tee-dev-tty0-hui-zhi-jie-xian-shi">7. 为什么 echo .hello | sudo tee &#x2F;dev&#x2F;tty0 会直接显示？</a>
+        </div>
+        <div>
+          <a href="#8-wei-shen-me-tee-dev-tty0-dev-null-hou-zhong-duan-mei-you-shu-chu">8. 为什么 tee &#x2F;dev&#x2F;tty0 &gt;&#x2F;dev&#x2F;null 后终端没有输出？</a>
+        </div>
+        <div>
+          <a href="#9-dev-vcs1-shi-shen-me">9. &#x2F;dev&#x2F;vcs1 是什么？</a>
+        </div>
+        <div>
+          <a href="#10-tu-xing-hua-xi-tong-zhong-huan-you-cheng-xu-du-qu-tty1-ma">10. 图形化系统中，还有程序读取 tty1 吗？</a>
+        </div>
+        <div>
+          <a href="#zong-jie">总结</a>
+        </div>
+      </div>
+    </div>
+  </main>
+  <footer>
+    <div class="c">
+      <nav class="tpad"><div></div></nav>
+      <p> &copy; <span id="year">2026</span> 墨雪天琊</p>
+      <p>Powered by <a href="https://www.getzola.org/" target="_blank">Zola</a> & <a href="https://github.com/jieiku/abridge/" target="_blank">Abridge</a></p>
+    </div>
+  </footer><span class="topout">
+<span class="topleft"> </span><a href="#" class="top" title="Back to Top"><i class="svgs svgh angu"></i></a>
+</span>
+</body>
+</html>

@@ -1,0 +1,504 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en">
+    <title>墨雪天琊 - TTY</title>
+    <subtitle>墨雪天琊的技术博客</subtitle>
+    <link rel="self" type="application/atom+xml" href="https://blog.juzhong.asia/tags/tty/atom.xml"/>
+    <link rel="alternate" type="text/html" href="https://blog.juzhong.asia"/>
+    <generator uri="https://www.getzola.org/">Zola</generator>
+    <updated>2026-12-24T10:30:00+08:00</updated>
+    <id>https://blog.juzhong.asia/tags/tty/atom.xml</id>
+    <entry xml:lang="en">
+        <title>Linux 串口 Console 与 TTY 排错笔记：从 UEFI、GRUB 到 tty0 和 vcs</title>
+        <published>2026-12-24T10:30:00+08:00</published>
+        <updated>2026-12-24T10:30:00+08:00</updated>
+        
+        <author>
+          <name>
+            
+              moxuetianya
+            
+          </name>
+        </author>
+        
+        <link rel="alternate" type="text/html" href="https://blog.juzhong.asia/2026/12/serial-console-tty-troubleshooting/"/>
+        <id>https://blog.juzhong.asia/2026/12/serial-console-tty-troubleshooting/</id>
+        
+        <content type="html" xml:base="https://blog.juzhong.asia/2026/12/serial-console-tty-troubleshooting/">&lt;blockquote&gt;
+&lt;p&gt;一次关于「为什么串口看不到 kernel 输出」「tty0 到底是不是屏幕」「tee &#x2F;dev&#x2F;tty0 为什么没输出」的完整梳理。&lt;&#x2F;p&gt;
+&lt;&#x2F;blockquote&gt;
+&lt;h2 id=&quot;zhai-yao&quot;&gt;摘要&lt;&#x2F;h2&gt;
+&lt;p&gt;Linux 的串口输出和 TTY 体系很容易混在一起：&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;串口输出不是插上线就能看到，尤其是 &lt;strong&gt;USB 转串口看 kernel 早期日志&lt;&#x2F;strong&gt;；&lt;&#x2F;li&gt;
+&lt;li&gt;GRUB 和 UEFI 也支持串口输出，但配置阶段完全不同；&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;code&gt;&#x2F;dev&#x2F;tty&lt;&#x2F;code&gt;、&lt;code&gt;&#x2F;dev&#x2F;tty0&lt;&#x2F;code&gt;、&lt;code&gt;&#x2F;dev&#x2F;tty1&lt;&#x2F;code&gt; 名字相似，语义差别很大；&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;code&gt;tee &#x2F;dev&#x2F;tty0&lt;&#x2F;code&gt; 的输出可能来自 &lt;code&gt;tee&lt;&#x2F;code&gt; 的 stdout，而不是 &lt;code&gt;&#x2F;dev&#x2F;tty0&lt;&#x2F;code&gt; 本身；&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;code&gt;&#x2F;dev&#x2F;vcs1&lt;&#x2F;code&gt; 可以读取 &lt;code&gt;tty1&lt;&#x2F;code&gt; 的屏幕字符内容；&lt;&#x2F;li&gt;
+&lt;li&gt;图形化系统中，&lt;code&gt;tty1&lt;&#x2F;code&gt; 通常由显示管理器接管，不再是普通文本登录终端。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;p&gt;本文按启动链路和常见误区整理一遍。&lt;&#x2F;p&gt;
+&lt;hr &#x2F;&gt;
+&lt;h2 id=&quot;1-chuan-kou-shu-chu-dao-di-jie-dao-na-li&quot;&gt;1. 串口输出到底接到哪里？&lt;&#x2F;h2&gt;
+&lt;p&gt;串口 UART 输出本身只是电信号，需要有一个「终端」接收并显示。&lt;&#x2F;p&gt;
+&lt;p&gt;常见有三种接法：&lt;&#x2F;p&gt;
+&lt;ol&gt;
+&lt;li&gt;
+&lt;p&gt;&lt;strong&gt;另一台电脑 + USB 转串口线&lt;&#x2F;strong&gt;&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;最通用；&lt;&#x2F;li&gt;
+&lt;li&gt;用 &lt;code&gt;screen&lt;&#x2F;code&gt;、&lt;code&gt;minicom&lt;&#x2F;code&gt;、PuTTY 等打开串口；&lt;&#x2F;li&gt;
+&lt;li&gt;可以记录日志、交互登录。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;&#x2F;li&gt;
+&lt;li&gt;
+&lt;p&gt;&lt;strong&gt;带屏幕的专用串口调试器&lt;&#x2F;strong&gt;&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;内置小屏幕，直接显示串口内容；&lt;&#x2F;li&gt;
+&lt;li&gt;不需要额外电脑；&lt;&#x2F;li&gt;
+&lt;li&gt;适合现场调试和便携场景。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;&#x2F;li&gt;
+&lt;li&gt;
+&lt;p&gt;&lt;strong&gt;DIY 独立串口终端&lt;&#x2F;strong&gt;&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;例如基于 Raspberry Pi Pico 制作；&lt;&#x2F;li&gt;
+&lt;li&gt;可输出到 HDMI&#x2F;VGA；&lt;&#x2F;li&gt;
+&lt;li&gt;适合喜欢折腾的开发者。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;&#x2F;li&gt;
+&lt;&#x2F;ol&gt;
+&lt;p&gt;所以，串口输出&lt;strong&gt;不一定非要另一台电脑&lt;&#x2F;strong&gt;，但传统上最常用还是电脑加终端软件。&lt;&#x2F;p&gt;
+&lt;hr &#x2F;&gt;
+&lt;h2 id=&quot;2-wei-shen-me-usb-zhuan-chuan-kou-kan-bu-dao-kernel-zao-qi-shu-chu&quot;&gt;2. 为什么 USB 转串口看不到 kernel 早期输出？&lt;&#x2F;h2&gt;
+&lt;p&gt;这是本文最容易踩的坑。&lt;&#x2F;p&gt;
+&lt;p&gt;USB 转串口芯片常见有 PL2303、FTDI、CH340 等。问题在于：&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;这些驱动通常以&lt;strong&gt;内核模块&lt;&#x2F;strong&gt;形式加载；&lt;&#x2F;li&gt;
+&lt;li&gt;kernel 启动早期，模块还没加载，&lt;code&gt;&#x2F;dev&#x2F;ttyUSB0&lt;&#x2F;code&gt; 还不存在；&lt;&#x2F;li&gt;
+&lt;li&gt;此时内核日志已经输出了一部分，自然接不住。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;p&gt;要捕获 kernel 早期输出，关键条件有两个：&lt;&#x2F;p&gt;
+&lt;h3 id=&quot;2-1-qu-dong-yao-bian-yi-jin-nei-he&quot;&gt;2.1 驱动要编译进内核&lt;&#x2F;h3&gt;
+&lt;p&gt;目标内核需要类似：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;CONFIG_USB_SERIAL_CONSOLE=y
+CONFIG_USB_SERIAL_PL2303=y
+CONFIG_USB_SERIAL_FTDI_SIO=y
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;注意是 &lt;code&gt;=y&lt;&#x2F;code&gt;，不是 &lt;code&gt;=m&lt;&#x2F;code&gt;。&lt;&#x2F;p&gt;
+&lt;p&gt;检查：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;bash&quot; class=&quot;language-bash &quot;&gt;&lt;code class=&quot;language-bash&quot; data-lang=&quot;bash&quot;&gt;zcat &amp;#x2F;proc&amp;#x2F;config.gz | grep CONFIG_USB_SERIAL_CONSOLE
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;如果输出是 &lt;code&gt;=y&lt;&#x2F;code&gt;，才有基础条件。如果是 &lt;code&gt;=m&lt;&#x2F;code&gt; 或没有，通常需要重新编译内核。&lt;&#x2F;p&gt;
+&lt;h3 id=&quot;2-2-shi-yong-earlycon&quot;&gt;2.2 使用 &lt;code&gt;earlycon&lt;&#x2F;code&gt;&lt;&#x2F;h3&gt;
+&lt;p&gt;内核命令行里可以加 &lt;code&gt;earlycon&lt;&#x2F;code&gt;，让内核在极早期尝试初始化串口。&lt;&#x2F;p&gt;
+&lt;p&gt;示例：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;console=ttyUSB0,115200n8 console=tty0 earlycon=usb_serial,0x1a86,0x7523,115200n8
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;其中 &lt;code&gt;0x1a86:0x7523&lt;&#x2F;code&gt; 是 USB 设备的 VID&#x2F;PID，可以通过 &lt;code&gt;lsusb&lt;&#x2F;code&gt; 查看。&lt;&#x2F;p&gt;
+&lt;p&gt;部分内核或补丁版本也提供更简化的写法：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;earlycon=ttyUSB0,115200n8
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;是否支持取决于内核对 &lt;code&gt;earlycon&lt;&#x2F;code&gt; 名称的解析，不能一概而论。&lt;&#x2F;p&gt;
+&lt;h3 id=&quot;2-3-grub-pei-zhi-shi-li&quot;&gt;2.3 GRUB 配置示例&lt;&#x2F;h3&gt;
+&lt;p&gt;编辑 &lt;code&gt;&#x2F;etc&#x2F;default&#x2F;grub&lt;&#x2F;code&gt;：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;bash&quot; class=&quot;language-bash &quot;&gt;&lt;code class=&quot;language-bash&quot; data-lang=&quot;bash&quot;&gt;GRUB_CMDLINE_LINUX=&amp;quot;console=ttyUSB0,115200n8 console=tty0&amp;quot;
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;然后更新 GRUB：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;bash&quot; class=&quot;language-bash &quot;&gt;&lt;code class=&quot;language-bash&quot; data-lang=&quot;bash&quot;&gt;sudo update-grub
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;注意：把 &lt;code&gt;ttyUSB0&lt;&#x2F;code&gt; 放在 &lt;code&gt;tty0&lt;&#x2F;code&gt; 前面，有助于早期输出和 panic 信息优先走 USB 串口。&lt;&#x2F;p&gt;
+&lt;hr &#x2F;&gt;
+&lt;h2 id=&quot;3-grub-he-uefi-ye-neng-chuan-kou-shu-chu-ma&quot;&gt;3. GRUB 和 UEFI 也能串口输出吗？&lt;&#x2F;h2&gt;
+&lt;p&gt;可以，但它们是两个不同阶段。&lt;&#x2F;p&gt;
+&lt;h3 id=&quot;3-1-grub-yin-dao-cai-dan-jie-duan&quot;&gt;3.1 GRUB：引导菜单阶段&lt;&#x2F;h3&gt;
+&lt;p&gt;GRUB 可以通过串口输出引导菜单，甚至交互选择。&lt;&#x2F;p&gt;
+&lt;p&gt;编辑 &lt;code&gt;&#x2F;etc&#x2F;default&#x2F;grub&lt;&#x2F;code&gt;，加入：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;bash&quot; class=&quot;language-bash &quot;&gt;&lt;code class=&quot;language-bash&quot; data-lang=&quot;bash&quot;&gt;GRUB_SERIAL_COMMAND=&amp;quot;serial --unit=0 --speed=115200 --word=8 --parity=no --stop=1&amp;quot;
+GRUB_TERMINAL=&amp;quot;serial console&amp;quot;
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;然后：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;bash&quot; class=&quot;language-bash &quot;&gt;&lt;code class=&quot;language-bash&quot; data-lang=&quot;bash&quot;&gt;sudo update-grub
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;GRUB 的串口配置和内核的 &lt;code&gt;console=&lt;&#x2F;code&gt; 是独立的。两边都要配，才能从 GRUB 菜单一路看到 kernel 日志。&lt;&#x2F;p&gt;
+&lt;h3 id=&quot;3-2-uefi-gu-jian-jie-duan&quot;&gt;3.2 UEFI：固件阶段&lt;&#x2F;h3&gt;
+&lt;p&gt;UEFI 的串口输出由主板固件控制，通常在 BIOS 设置里找：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;Console Redirection
+Serial Port Console Redirection
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;开启后，UEFI 自检和初始化信息可以从串口输出。&lt;&#x2F;p&gt;
+&lt;p&gt;但要注意：UEFI 标准并不强制所有主板实现这个功能。消费级主板经常没有这个选项，服务器、工控机更常见。&lt;&#x2F;p&gt;
+&lt;hr &#x2F;&gt;
+&lt;h2 id=&quot;4-mei-you-chuan-kou-ying-jian-hui-zen-yang-duo-ge-chuan-kou-you-hui-zen-yang&quot;&gt;4. 没有串口硬件会怎样？多个串口又会怎样？&lt;&#x2F;h2&gt;
+&lt;h3 id=&quot;4-1-zhu-ban-mei-you-chuan-kou&quot;&gt;4.1 主板没有串口&lt;&#x2F;h3&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;strong&gt;GRUB&lt;&#x2F;strong&gt;：通常会报错，例如 &lt;code&gt;serial port &#x27;com0&#x27; isn&#x27;t found&lt;&#x2F;code&gt;，但一般继续启动。&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;UEFI&lt;&#x2F;strong&gt;：多数固件会安静回退到本地显示。&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;Linux 内核&lt;&#x2F;strong&gt;：指定不存在的 &lt;code&gt;console=ttyS0&lt;&#x2F;code&gt; 通常会静默回退，但用户空间可能反复尝试启动 &lt;code&gt;serial-getty@ttyS0.service&lt;&#x2F;code&gt;，造成无效重试。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;p&gt;所以没有串口硬件时，最好移除相关配置，避免后台噪声。&lt;&#x2F;p&gt;
+&lt;h3 id=&quot;4-2-cun-zai-duo-ge-chuan-kou&quot;&gt;4.2 存在多个串口&lt;&#x2F;h3&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;strong&gt;GRUB&lt;&#x2F;strong&gt;：可以用分号配置多个串口命令。&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;UEFI&lt;&#x2F;strong&gt;：通常一次只能激活一个串口重定向。&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;Linux 内核&lt;&#x2F;strong&gt;：
+&lt;ul&gt;
+&lt;li&gt;不同类型控制台可以同时输出，例如 &lt;code&gt;console=ttyS0,115200 console=tty0&lt;&#x2F;code&gt;；&lt;&#x2F;li&gt;
+&lt;li&gt;相同类型多个串口时，内核日志通常只发往第一个成功注册的设备；&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;code&gt;&#x2F;dev&#x2F;console&lt;&#x2F;code&gt; 通常关联到最后一个成功注册的控制台设备。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;hr &#x2F;&gt;
+&lt;h2 id=&quot;5-grub-shi-elf-cheng-xu-ma&quot;&gt;5. GRUB 是 ELF 程序吗？&lt;&#x2F;h2&gt;
+&lt;p&gt;不能简单回答「是」或「不是」。&lt;&#x2F;p&gt;
+&lt;table&gt;&lt;thead&gt;&lt;tr&gt;&lt;th&gt;组件&#x2F;场景&lt;&#x2F;th&gt;&lt;th&gt;格式&lt;&#x2F;th&gt;&lt;&#x2F;tr&gt;&lt;&#x2F;thead&gt;&lt;tbody&gt;
+&lt;tr&gt;&lt;td&gt;GRUB 内部模块 &lt;code&gt;.mod&lt;&#x2F;code&gt;&lt;&#x2F;td&gt;&lt;td&gt;通常是 ELF 可重定位目标文件&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;BIOS 启动镜像 &lt;code&gt;boot.img&lt;&#x2F;code&gt; &#x2F; &lt;code&gt;core.img&lt;&#x2F;code&gt;&lt;&#x2F;td&gt;&lt;td&gt;原始二进制&#x2F;混合镜像，不是标准 ELF&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;UEFI 下的 &lt;code&gt;grubx64.efi&lt;&#x2F;code&gt;&lt;&#x2F;td&gt;&lt;td&gt;PE&#x2F;COFF 格式，类似 Windows &lt;code&gt;.exe&lt;&#x2F;code&gt;&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;&#x2F;tbody&gt;&lt;&#x2F;table&gt;
+&lt;p&gt;所以：&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;GRUB 的内部模块生态使用 ELF；&lt;&#x2F;li&gt;
+&lt;li&gt;BIOS 模式下最终启动镜像不是 ELF；&lt;&#x2F;li&gt;
+&lt;li&gt;UEFI 模式下 GRUB 是 PE&#x2F;COFF 格式的 EFI 应用程序。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;hr &#x2F;&gt;
+&lt;h2 id=&quot;6-dev-tty-dev-tty0-dev-tty1-dao-di-shen-me-guan-xi&quot;&gt;6. &lt;code&gt;&#x2F;dev&#x2F;tty&lt;&#x2F;code&gt;、&lt;code&gt;&#x2F;dev&#x2F;tty0&lt;&#x2F;code&gt;、&lt;code&gt;&#x2F;dev&#x2F;tty1&lt;&#x2F;code&gt; 到底什么关系？&lt;&#x2F;h2&gt;
+&lt;p&gt;这是最容易混淆的地方。&lt;&#x2F;p&gt;
+&lt;table&gt;&lt;thead&gt;&lt;tr&gt;&lt;th&gt;设备&lt;&#x2F;th&gt;&lt;th&gt;含义&lt;&#x2F;th&gt;&lt;&#x2F;tr&gt;&lt;&#x2F;thead&gt;&lt;tbody&gt;
+&lt;tr&gt;&lt;td&gt;&lt;code&gt;&#x2F;dev&#x2F;tty&lt;&#x2F;code&gt;&lt;&#x2F;td&gt;&lt;td&gt;当前进程的控制终端别名&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;&lt;code&gt;&#x2F;dev&#x2F;tty0&lt;&#x2F;code&gt;&lt;&#x2F;td&gt;&lt;td&gt;当前前台虚拟控制台的动态别名&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;&lt;code&gt;&#x2F;dev&#x2F;tty1&lt;&#x2F;code&gt;&lt;&#x2F;td&gt;&lt;td&gt;第一个虚拟控制台，固定设备节点&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;tr&gt;&lt;td&gt;&lt;code&gt;&#x2F;dev&#x2F;console&lt;&#x2F;code&gt;&lt;&#x2F;td&gt;&lt;td&gt;系统控制台，由内核 &lt;code&gt;console=&lt;&#x2F;code&gt; 参数决定&lt;&#x2F;td&gt;&lt;&#x2F;tr&gt;
+&lt;&#x2F;tbody&gt;&lt;&#x2F;table&gt;
+&lt;h3 id=&quot;6-1-dev-tty-bu-shi-dev-tty0&quot;&gt;6.1 &lt;code&gt;&#x2F;dev&#x2F;tty&lt;&#x2F;code&gt; 不是 &lt;code&gt;&#x2F;dev&#x2F;tty0&lt;&#x2F;code&gt;&lt;&#x2F;h3&gt;
+&lt;p&gt;&lt;code&gt;&#x2F;dev&#x2F;tty&lt;&#x2F;code&gt; 指向当前进程的控制终端：&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;在 &lt;code&gt;tty1&lt;&#x2F;code&gt; 登录，它指向 &lt;code&gt;tty1&lt;&#x2F;code&gt;；&lt;&#x2F;li&gt;
+&lt;li&gt;SSH 登录，它指向 &lt;code&gt;&#x2F;dev&#x2F;pts&#x2F;N&lt;&#x2F;code&gt;；&lt;&#x2F;li&gt;
+&lt;li&gt;串口登录，它可能指向 &lt;code&gt;&#x2F;dev&#x2F;ttyS0&lt;&#x2F;code&gt;；&lt;&#x2F;li&gt;
+&lt;li&gt;守护进程没有控制终端时，打开会失败。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;h3 id=&quot;6-2-dev-tty0-shi-dang-qian-qian-tai-vt-de-bie-ming&quot;&gt;6.2 &lt;code&gt;&#x2F;dev&#x2F;tty0&lt;&#x2F;code&gt; 是当前前台 VT 的别名&lt;&#x2F;h3&gt;
+&lt;p&gt;它不是「第 0 个虚拟控制台」，而是动态指向当前正在屏幕前台的虚拟控制台：&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;当前前台是 &lt;code&gt;tty1&lt;&#x2F;code&gt;，&lt;code&gt;&#x2F;dev&#x2F;tty0&lt;&#x2F;code&gt; 指向 &lt;code&gt;tty1&lt;&#x2F;code&gt;；&lt;&#x2F;li&gt;
+&lt;li&gt;按 &lt;code&gt;Ctrl+Alt+F2&lt;&#x2F;code&gt; 切到 &lt;code&gt;tty2&lt;&#x2F;code&gt;，&lt;code&gt;&#x2F;dev&#x2F;tty0&lt;&#x2F;code&gt; 指向 &lt;code&gt;tty2&lt;&#x2F;code&gt;；&lt;&#x2F;li&gt;
+&lt;li&gt;切回 &lt;code&gt;tty1&lt;&#x2F;code&gt;，又指向 &lt;code&gt;tty1&lt;&#x2F;code&gt;。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;p&gt;而 &lt;code&gt;tty1&lt;&#x2F;code&gt;、&lt;code&gt;tty2&lt;&#x2F;code&gt; 是固定设备节点。&lt;&#x2F;p&gt;
+&lt;hr &#x2F;&gt;
+&lt;h2 id=&quot;7-wei-shen-me-echo-hello-sudo-tee-dev-tty0-hui-zhi-jie-xian-shi&quot;&gt;7. 为什么 &lt;code&gt;echo .hello | sudo tee &#x2F;dev&#x2F;tty0&lt;&#x2F;code&gt; 会直接显示？&lt;&#x2F;h2&gt;
+&lt;p&gt;命令：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;bash&quot; class=&quot;language-bash &quot;&gt;&lt;code class=&quot;language-bash&quot; data-lang=&quot;bash&quot;&gt;echo .hello | sudo tee &amp;#x2F;dev&amp;#x2F;tty0
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;&lt;code&gt;tee&lt;&#x2F;code&gt; 的语义是：从 stdin 读数据，同时写到 &lt;strong&gt;stdout&lt;&#x2F;strong&gt; 和指定文件。&lt;&#x2F;p&gt;
+&lt;p&gt;所以它做了两件事：&lt;&#x2F;p&gt;
+&lt;ol&gt;
+&lt;li&gt;把 &lt;code&gt;.hello&lt;&#x2F;code&gt; 写到 stdout，也就是你当前 shell 的终端；&lt;&#x2F;li&gt;
+&lt;li&gt;把 &lt;code&gt;.hello&lt;&#x2F;code&gt; 写到 &lt;code&gt;&#x2F;dev&#x2F;tty0&lt;&#x2F;code&gt;。&lt;&#x2F;li&gt;
+&lt;&#x2F;ol&gt;
+&lt;p&gt;如果你当前就在本机某个虚拟控制台上操作，&lt;code&gt;&#x2F;dev&#x2F;tty0&lt;&#x2F;code&gt; 正好指向你眼前的屏幕，于是看起来像「直接追加到了终端」。&lt;&#x2F;p&gt;
+&lt;p&gt;如果只想观察 &lt;code&gt;&#x2F;dev&#x2F;tty0&lt;&#x2F;code&gt; 的效果，抑制 &lt;code&gt;tee&lt;&#x2F;code&gt; 的 stdout：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;bash&quot; class=&quot;language-bash &quot;&gt;&lt;code class=&quot;language-bash&quot; data-lang=&quot;bash&quot;&gt;echo .hello | sudo tee &amp;#x2F;dev&amp;#x2F;tty0 &amp;gt;&amp;#x2F;dev&amp;#x2F;null
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;或者：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;bash&quot; class=&quot;language-bash &quot;&gt;&lt;code class=&quot;language-bash&quot; data-lang=&quot;bash&quot;&gt;sudo sh -c &amp;#x27;echo .hello &amp;gt; &amp;#x2F;dev&amp;#x2F;tty0&amp;#x27;
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;hr &#x2F;&gt;
+&lt;h2 id=&quot;8-wei-shen-me-tee-dev-tty0-dev-null-hou-zhong-duan-mei-you-shu-chu&quot;&gt;8. 为什么 &lt;code&gt;tee &#x2F;dev&#x2F;tty0 &amp;gt;&#x2F;dev&#x2F;null&lt;&#x2F;code&gt; 后终端没有输出？&lt;&#x2F;h2&gt;
+&lt;p&gt;命令：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;bash&quot; class=&quot;language-bash &quot;&gt;&lt;code class=&quot;language-bash&quot; data-lang=&quot;bash&quot;&gt;echo .hello | sudo tee &amp;#x2F;dev&amp;#x2F;tty0 &amp;gt;&amp;#x2F;dev&amp;#x2F;null
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;code&gt;tee&lt;&#x2F;code&gt; 的 stdout 被重定向到 &lt;code&gt;&#x2F;dev&#x2F;null&lt;&#x2F;code&gt;，丢弃；&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;code&gt;&#x2F;dev&#x2F;tty0&lt;&#x2F;code&gt; 写入的是&lt;strong&gt;当前前台虚拟控制台&lt;&#x2F;strong&gt;。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;p&gt;查看当前前台 VT：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;bash&quot; class=&quot;language-bash &quot;&gt;&lt;code class=&quot;language-bash&quot; data-lang=&quot;bash&quot;&gt;cat &amp;#x2F;sys&amp;#x2F;class&amp;#x2F;tty&amp;#x2F;tty0&amp;#x2F;active
+sudo fgconsole
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;如果输出是 &lt;code&gt;tty1&lt;&#x2F;code&gt; &#x2F; &lt;code&gt;1&lt;&#x2F;code&gt;，说明 &lt;code&gt;&#x2F;dev&#x2F;tty0&lt;&#x2F;code&gt; 实际写到了 &lt;code&gt;tty1&lt;&#x2F;code&gt;。&lt;&#x2F;p&gt;
+&lt;p&gt;而你当前 shell 很可能在图形终端或 SSH 的伪终端 &lt;code&gt;&#x2F;dev&#x2F;pts&#x2F;N&lt;&#x2F;code&gt; 里，不是 &lt;code&gt;tty1&lt;&#x2F;code&gt;。所以当前终端看不到输出是正常的。&lt;&#x2F;p&gt;
+&lt;p&gt;可以检查 &lt;code&gt;tty1&lt;&#x2F;code&gt; 屏幕字符内容：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;bash&quot; class=&quot;language-bash &quot;&gt;&lt;code class=&quot;language-bash&quot; data-lang=&quot;bash&quot;&gt;sudo cat &amp;#x2F;dev&amp;#x2F;vcs1 | tail
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;hr &#x2F;&gt;
+&lt;h2 id=&quot;9-dev-vcs1-shi-shen-me&quot;&gt;9. &lt;code&gt;&#x2F;dev&#x2F;vcs1&lt;&#x2F;code&gt; 是什么？&lt;&#x2F;h2&gt;
+&lt;p&gt;&lt;code&gt;&#x2F;dev&#x2F;vcs1&lt;&#x2F;code&gt; 是 &lt;code&gt;tty1&lt;&#x2F;code&gt; 虚拟控制台屏幕内容的字符设备。&lt;&#x2F;p&gt;
+&lt;p&gt;可以理解为：&lt;strong&gt;&lt;code&gt;tty1&lt;&#x2F;code&gt; 当前屏幕显示的文本快照&lt;&#x2F;strong&gt;。&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;code&gt;&#x2F;dev&#x2F;vcsN&lt;&#x2F;code&gt; 对应 &lt;code&gt;&#x2F;dev&#x2F;ttyN&lt;&#x2F;code&gt; 的屏幕字符；&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;code&gt;&#x2F;dev&#x2F;vcs0&lt;&#x2F;code&gt; 是当前前台 VT 屏幕内容的动态别名；&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;code&gt;&#x2F;dev&#x2F;vcsaN&lt;&#x2F;code&gt; 除了字符，还包含颜色、属性、屏幕尺寸和光标位置等信息。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;p&gt;常用方式：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;bash&quot; class=&quot;language-bash &quot;&gt;&lt;code class=&quot;language-bash&quot; data-lang=&quot;bash&quot;&gt;sudo cat &amp;#x2F;dev&amp;#x2F;vcs1 &amp;gt; tty1_screen.txt
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;因为 &lt;code&gt;vcs&lt;&#x2F;code&gt; 输出不包含换行符，内容可能连在一起，通常需要后续处理。&lt;&#x2F;p&gt;
+&lt;hr &#x2F;&gt;
+&lt;h2 id=&quot;10-tu-xing-hua-xi-tong-zhong-huan-you-cheng-xu-du-qu-tty1-ma&quot;&gt;10. 图形化系统中，还有程序读取 &lt;code&gt;tty1&lt;&#x2F;code&gt; 吗？&lt;&#x2F;h2&gt;
+&lt;p&gt;在典型图形化系统中，启动完成后，&lt;code&gt;tty1&lt;&#x2F;code&gt; 通常会被显示管理器接管，例如 GDM、SDDM、LightDM。&lt;&#x2F;p&gt;
+&lt;p&gt;这意味着：&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;code&gt;Ctrl+Alt+F1&lt;&#x2F;code&gt; 看到的通常是图形登录界面或锁屏界面；&lt;&#x2F;li&gt;
+&lt;li&gt;传统 &lt;code&gt;getty@tty1.service&lt;&#x2F;code&gt; 通常会与显示管理器冲突，被停止或屏蔽；&lt;&#x2F;li&gt;
+&lt;li&gt;图形终端窗口使用的是伪终端 &lt;code&gt;&#x2F;dev&#x2F;pts&#x2F;N&lt;&#x2F;code&gt;，和 &lt;code&gt;tty1&lt;&#x2F;code&gt; 无关。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;p&gt;所以常规情况下，&lt;strong&gt;没有普通用户空间程序会把 &lt;code&gt;tty1&lt;&#x2F;code&gt; 当作文本终端持续读取&lt;&#x2F;strong&gt;。&lt;&#x2F;p&gt;
+&lt;p&gt;但可以通过底层方式获取当前画面，例如：&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;读取 &lt;code&gt;&#x2F;dev&#x2F;fb0&lt;&#x2F;code&gt; 帧缓冲截屏；&lt;&#x2F;li&gt;
+&lt;li&gt;使用 VNC 的 rawfb 模式查看当前控制台；&lt;&#x2F;li&gt;
+&lt;li&gt;手动 &lt;code&gt;sudo cat &#x2F;dev&#x2F;tty1&lt;&#x2F;code&gt; 或读取 &lt;code&gt;&#x2F;dev&#x2F;vcs1&lt;&#x2F;code&gt;。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;hr &#x2F;&gt;
+&lt;h2 id=&quot;zong-jie&quot;&gt;总结&lt;&#x2F;h2&gt;
+&lt;p&gt;一条完整的串口 Console 链路，通常需要：&lt;&#x2F;p&gt;
+&lt;ol&gt;
+&lt;li&gt;&lt;strong&gt;UEFI&lt;&#x2F;strong&gt;：如果主板支持，开启 Console Redirection；&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;GRUB&lt;&#x2F;strong&gt;：配置 &lt;code&gt;GRUB_SERIAL_COMMAND&lt;&#x2F;code&gt; 和 &lt;code&gt;GRUB_TERMINAL&lt;&#x2F;code&gt;；&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;内核&lt;&#x2F;strong&gt;：配置 &lt;code&gt;console=&lt;&#x2F;code&gt;，必要时加 &lt;code&gt;earlycon&lt;&#x2F;code&gt;；&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;USB 转串口&lt;&#x2F;strong&gt;：驱动尽量编译进内核，而不是模块；&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;strong&gt;用户空间&lt;&#x2F;strong&gt;：确保 &lt;code&gt;serial-getty&lt;&#x2F;code&gt; 配置合理，避免无串口时反复重试。&lt;&#x2F;li&gt;
+&lt;&#x2F;ol&gt;
+&lt;p&gt;而 TTY 侧记住三句话：&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;code&gt;&#x2F;dev&#x2F;tty&lt;&#x2F;code&gt; 是当前进程的控制终端；&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;code&gt;&#x2F;dev&#x2F;tty0&lt;&#x2F;code&gt; 是当前前台虚拟控制台的动态别名；&lt;&#x2F;li&gt;
+&lt;li&gt;&lt;code&gt;&#x2F;dev&#x2F;tty1&lt;&#x2F;code&gt; 是固定的第一个虚拟控制台，图形模式下可能被显示管理器接管。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;p&gt;理解这些区别后，串口看不到日志、&lt;code&gt;tee &#x2F;dev&#x2F;tty0&lt;&#x2F;code&gt; 没输出、&lt;code&gt;vcs1&lt;&#x2F;code&gt; 是什么这类问题，就都能顺着启动链路和 TTY 关系定位了。&lt;&#x2F;p&gt;
+</content>
+        
+    </entry>
+    <entry xml:lang="en">
+        <title>虚拟控制台输入卡顿丢字：VT flip buffer 竞争（CVE-2026-143009）排查</title>
+        <published>2026-12-22T09:56:36+08:00</published>
+        <updated>2026-12-22T09:56:36+08:00</updated>
+        
+        <author>
+          <name>
+            
+              moxuetianya
+            
+          </name>
+        </author>
+        
+        <link rel="alternate" type="text/html" href="https://blog.juzhong.asia/2026/12/vt-flip-buffer-race/"/>
+        <id>https://blog.juzhong.asia/2026/12/vt-flip-buffer-race/</id>
+        
+        <content type="html" xml:base="https://blog.juzhong.asia/2026/12/vt-flip-buffer-race/">&lt;h1 id=&quot;xian-xiang&quot;&gt;现象&lt;&#x2F;h1&gt;
+&lt;p&gt;通过 &lt;code&gt;virt-viewer&lt;&#x2F;code&gt; 连接一台 KVM 虚拟机，在文本登录界面输入用户名时经常出现“卡顿”：&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;打字不连贯，部分字符直接消失；&lt;&#x2F;li&gt;
+&lt;li&gt;同一串输入有时只剩下后半段，例如输入 &lt;code&gt;abcdef&lt;&#x2F;code&gt; 只回显 &lt;code&gt;ef&lt;&#x2F;code&gt;、&lt;code&gt;cd&lt;&#x2F;code&gt; 或 &lt;code&gt;ab&lt;&#x2F;code&gt;；&lt;&#x2F;li&gt;
+&lt;li&gt;同一台机器上 &lt;code&gt;tty2&lt;&#x2F;code&gt;、&lt;code&gt;tty3&lt;&#x2F;code&gt;、SSH 终端输入都正常，只有 &lt;code&gt;tty1&lt;&#x2F;code&gt; 反复出现；&lt;&#x2F;li&gt;
+&lt;li&gt;重启 &lt;code&gt;getty@tty1&lt;&#x2F;code&gt; 后能短时间恢复，但之后还会复发。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;p&gt;最初怀疑是宿主机输入法（IBus&#x2F;青简）、&lt;code&gt;virt-viewer&lt;&#x2F;code&gt; 的 SPICE 通道或 &lt;code&gt;qemu+ssh&lt;&#x2F;code&gt; 隧道问题，实际排查后发现根因在 &lt;strong&gt;guest 内核的 VT flip buffer 竞争条件&lt;&#x2F;strong&gt;，对应 &lt;strong&gt;CVE-2026-143009&lt;&#x2F;strong&gt;。&lt;&#x2F;p&gt;
+&lt;h1 id=&quot;huan-jing&quot;&gt;环境&lt;&#x2F;h1&gt;
+&lt;ul&gt;
+&lt;li&gt;宿主机：Linux 桌面，通过 &lt;code&gt;virt-viewer -c qemu+ssh:&#x2F;&#x2F;user@1.2.3.4&#x2F;system guest-vm&lt;&#x2F;code&gt; 连接；&lt;&#x2F;li&gt;
+&lt;li&gt;guest：Debian 13，内核 &lt;code&gt;6.12.63+deb13-amd64&lt;&#x2F;code&gt;；&lt;&#x2F;li&gt;
+&lt;li&gt;虚拟机使用普通 SPICE 2D 显示，guest 默认启动到文本控制台（&lt;code&gt;multi-user.target&lt;&#x2F;code&gt;）。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;h1 id=&quot;di-yi-lun-xian-pai-chu-shu-ru-fa-spice-he-wang-luo&quot;&gt;第一轮：先排除输入法、SPICE 和网络&lt;&#x2F;h1&gt;
+&lt;h2 id=&quot;1-que-ren-bu-shi-xian-shi-xuan-ran-huo-wang-luo-yan-chi&quot;&gt;1. 确认不是显示渲染或网络延迟&lt;&#x2F;h2&gt;
+&lt;p&gt;宿主机到宿主机侧的 &lt;code&gt;virt-viewer&lt;&#x2F;code&gt; 和 guest 之间的链路都很正常：&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;宿主机到 qemu 宿主机 RTT &amp;lt; 1 ms；&lt;&#x2F;li&gt;
+&lt;li&gt;guest 空闲，CPU 基本没有负载；&lt;&#x2F;li&gt;
+&lt;li&gt;宿主机输入法引擎单次按键处理耗时约 1 ms；&lt;&#x2F;li&gt;
+&lt;li&gt;在 &lt;code&gt;virt-viewer&lt;&#x2F;code&gt; 里输入时，guest 的 &lt;code&gt;&#x2F;dev&#x2F;input&#x2F;event0&lt;&#x2F;code&gt; 能收到完整的按下&#x2F;抬起事件，顺序也正常。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;p&gt;也就是说，按键事件已经完整到达了 guest 内核的输入子系统，卡顿&#x2F;丢字发生在更后面。&lt;&#x2F;p&gt;
+&lt;h2 id=&quot;2-rao-guo-virt-viewer-zhi-jie-zai-guest-li-guan-cha&quot;&gt;2. 绕过 virt-viewer，直接在 guest 里观察&lt;&#x2F;h2&gt;
+&lt;p&gt;在 guest 上用 &lt;code&gt;virsh send-key&lt;&#x2F;code&gt; 注入按键，或者直接读虚拟控制台的屏幕缓冲区 &lt;code&gt;&#x2F;dev&#x2F;vcs1&lt;&#x2F;code&gt;，都能复现：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;bash&quot; class=&quot;language-bash &quot;&gt;&lt;code class=&quot;language-bash&quot; data-lang=&quot;bash&quot;&gt;# 在宿主机发送 abcdef 到 guest
+virsh -c qemu:&amp;#x2F;&amp;#x2F;&amp;#x2F;system send-key guest-vm KEY_A
+virsh -c qemu:&amp;#x2F;&amp;#x2F;&amp;#x2F;system send-key guest-vm KEY_B
+# ...
+
+# 在 guest 读取 tty1 屏幕内容
+sudo python3 - &amp;lt;&amp;lt;&amp;#x27;PY&amp;#x27;
+d = open(&amp;#x27;&amp;#x2F;dev&amp;#x2F;vcs1&amp;#x27;, &amp;#x27;rb&amp;#x27;).read().decode(&amp;#x27;latin1&amp;#x27;)
+print([d[i:i+160].rstrip() for i in range(0, len(d), 160) if d[i:i+160].strip()][-1])
+PY
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;结果经常只出现最后两个字符：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;guest login: ef
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;而同样的方式向 &lt;code&gt;tty3&lt;&#x2F;code&gt;、&lt;code&gt;tty4&lt;&#x2F;code&gt; 发送 &lt;code&gt;abcdef&lt;&#x2F;code&gt;，可以完整显示：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;guest login: abcdef
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;为了排除 agetty 本身，还试过停掉 &lt;code&gt;getty@tty1&lt;&#x2F;code&gt;，自己用 raw reader 直接读 &lt;code&gt;&#x2F;dev&#x2F;tty1&lt;&#x2F;code&gt;：依然只能收到部分字符。这说明问题在 guest 内核的 &lt;strong&gt;tty1 输入路径&lt;&#x2F;strong&gt;：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;SPICE &amp;#x2F; 键盘事件
+  → input&amp;#x2F;evdev        ✅ 完整到达
+  → VT 键盘 handler → tty1 flip buffer → n_tty 接收队列   ❌ 丢字符
+  → tty read queue → agetty&amp;#x2F;login
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;h2 id=&quot;3-zao-qi-wu-pan&quot;&gt;3. 早期误判&lt;&#x2F;h2&gt;
+&lt;p&gt;最初曾怀疑宿主机青简 IBus 旧版本的键序问题（&lt;code&gt;zbus&lt;&#x2F;code&gt; 默认 &lt;code&gt;spawn = true&lt;&#x2F;code&gt; 导致的按键乱序），并检查过 &lt;code&gt;virt-viewer&lt;&#x2F;code&gt; 进程确实加载了 &lt;code&gt;im-ibus.so&lt;&#x2F;code&gt;。但：&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;通过 &lt;code&gt;virsh send-key&lt;&#x2F;code&gt; 完全绕过宿主机输入法和 virt-viewer，guest 的 tty1 依然丢字符；&lt;&#x2F;li&gt;
+&lt;li&gt;其他 VT 和 SSH pty 都正常；&lt;&#x2F;li&gt;
+&lt;li&gt;宿主机输入法本身的单次调用延迟只有毫秒级。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;p&gt;所以输入法相关的怀疑被排除。另一个容易误判的点是：用 bpftrace 观察 &lt;code&gt;tty_buffer&lt;&#x2F;code&gt; 时看到 &lt;code&gt;used &amp;gt; size&lt;&#x2F;code&gt;，但不能直接当成越界——&lt;code&gt;flags=false&lt;&#x2F;code&gt; 时 buffer 容量是 &lt;code&gt;2 * size&lt;&#x2F;code&gt;（字符区和 flags 区布局不同），需要结合 &lt;code&gt;flags&lt;&#x2F;code&gt; 字段判断。&lt;&#x2F;p&gt;
+&lt;h1 id=&quot;di-er-lun-ding-wei-dao-nei-he-vt-flip-buffer-jing-zheng&quot;&gt;第二轮：定位到内核 VT flip buffer 竞争&lt;&#x2F;h1&gt;
+&lt;h2 id=&quot;1-shou-kong-fu-xian&quot;&gt;1. 受控复现&lt;&#x2F;h2&gt;
+&lt;p&gt;guest 是 Linux &lt;code&gt;6.12.63&lt;&#x2F;code&gt;，检查 CVE 信息发现这个版本受 &lt;strong&gt;CVE-2026-143009&lt;&#x2F;strong&gt; 影响：&lt;&#x2F;p&gt;
+&lt;blockquote&gt;
+&lt;p&gt;&lt;code&gt;vt: serialise the producers of the flip buffer&lt;&#x2F;code&gt;&lt;&#x2F;p&gt;
+&lt;&#x2F;blockquote&gt;
+&lt;p&gt;虚拟终端的 flip buffer 有两个写入路径，但两者没有共享同一把锁：&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;键盘路径：&lt;code&gt;put_queue()&lt;&#x2F;code&gt; &#x2F; &lt;code&gt;puts_queue()&lt;&#x2F;code&gt; &#x2F; &lt;code&gt;fn_send_intr()&lt;&#x2F;code&gt;，运行在 &lt;code&gt;kbd_event_lock&lt;&#x2F;code&gt; 下；&lt;&#x2F;li&gt;
+&lt;li&gt;终端应答路径：&lt;code&gt;respond_string()&lt;&#x2F;code&gt;，当程序向控制台写入光标位置查询（如 &lt;code&gt;ESC[6n&lt;&#x2F;code&gt;）等转义序列时，把终端应答写回输入队列，运行在 &lt;code&gt;console_lock&lt;&#x2F;code&gt; 下。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;p&gt;两者最终都调用 &lt;code&gt;tty_insert_flip_*()&lt;&#x2F;code&gt; 写同一个 &lt;code&gt;tty_port-&amp;gt;buf&lt;&#x2F;code&gt;，会出现：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;keyboard handler                respond_string()
+================                ================
+room check passes
+                                room check passes
+memcpy() to offset used
+used += len
+                                memcpy() to offset used
+                                used += len
+                                  &amp;#x2F;* 写入位置越过缓冲区 *&amp;#x2F;
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;在 live guest 上写了一个受控复现程序，验证这条路径：&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;通过 &lt;code&gt;&#x2F;dev&#x2F;uinput&lt;&#x2F;code&gt; 创建虚拟键盘，连续注入 45 个 &lt;code&gt;KEY_A&lt;&#x2F;code&gt;；&lt;&#x2F;li&gt;
+&lt;li&gt;同时向一个全新的虚拟终端 &lt;code&gt;&#x2F;dev&#x2F;ttyN&lt;&#x2F;code&gt; 写入 45 次 &lt;code&gt;ESC[6n&lt;&#x2F;code&gt;；&lt;&#x2F;li&gt;
+&lt;li&gt;用 raw reader 从同一个 &lt;code&gt;&#x2F;dev&#x2F;ttyN&lt;&#x2F;code&gt; 读取所有输入字节并统计；&lt;&#x2F;li&gt;
+&lt;li&gt;每次换一个未使用过的 VT，并限制单次总字节数，避免把内存写坏，只观察数据竞争导致的数据覆盖&#x2F;丢失。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;p&gt;对照组：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;keys-only:     rxlen=45  a=45  valid_reports=0   bad=0
+reports-only:  rxlen=270 valid_reports=45        bad=0
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;并发组在多次测试中出现确定性损坏：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;tty58: rxlen=307  a=44  valid_reports=42  bad=11
+tty59: rxlen=309  a=45  valid_reports=44  bad=0    # 一个 6 字节应答整体丢失
+tty52: rxlen=300  a=45  valid_reports=40  bad=15
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;损坏的十六进制流中可以看到 ESC 字节被覆盖、插入 NUL 等情况：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;正常：61 1b 5b 31 3b 31 52   # &amp;#x27;a&amp;#x27; + ESC[1;1R
+损坏：61 61 5b 31 3b 31 52   # 0x1b 被覆盖
+      52 00 61              # 插入 0x00
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;同时在线打开了 KFENCE（不需要重启）：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;bash&quot; class=&quot;language-bash &quot;&gt;&lt;code class=&quot;language-bash&quot; data-lang=&quot;bash&quot;&gt;echo 100 | sudo tee &amp;#x2F;sys&amp;#x2F;module&amp;#x2F;kfence&amp;#x2F;parameters&amp;#x2F;sample_interval
+sudo dmesg | grep kfence
+# kfence: initialized - using 2097152 bytes for 255 objects
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;受控测试刻意没有触发越界写；但上面的数据损坏已经直接证明：&lt;strong&gt;无锁的两个 producer 会在同一个 flip buffer 上互相覆盖&#x2F;丢字节&lt;&#x2F;strong&gt;，这就是登录控制台丢字的机制。CVE 描述里还指出，一旦 &lt;code&gt;used&lt;&#x2F;code&gt; 越界并发生无符号回绕，后续插入会持续写到缓冲区之外，破坏 tty 状态，因此故障可以持续存在，表现为反复丢键、乱序，直到 tty 实例被重新初始化或重启。&lt;&#x2F;p&gt;
+&lt;h2 id=&quot;2-xiu-fu-ban-ben&quot;&gt;2. 修复版本&lt;&#x2F;h2&gt;
+&lt;p&gt;上游修复 commit：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;text&quot; class=&quot;language-text &quot;&gt;&lt;code class=&quot;language-text&quot; data-lang=&quot;text&quot;&gt;5d1d814408c1c8e797031eac8ddd40de1a9e8e93  vt: serialise the producers of the flip buffer
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;修复方式是在 &lt;code&gt;put_queue()&lt;&#x2F;code&gt;、&lt;code&gt;puts_queue()&lt;&#x2F;code&gt;、&lt;code&gt;fn_send_intr()&lt;&#x2F;code&gt; 和 &lt;code&gt;respond_string()&lt;&#x2F;code&gt; 中获取 &lt;code&gt;port-&amp;gt;lock&lt;&#x2F;code&gt;（关中断），把 flip buffer 的写入与 push 串行化。&lt;&#x2F;p&gt;
+&lt;p&gt;修复进入的内核版本包括：&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;6.12.120&lt;&#x2F;li&gt;
+&lt;li&gt;6.15 &#x2F; 6.6 &#x2F; 6.1 等对应 stable 分支&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;p&gt;Debian 13 的 apt 源中当时最新候选内核为 &lt;code&gt;6.12.117-1&lt;&#x2F;code&gt;，仍低于该修复版本；升级时需要确认实际安装的内核 changelog&#x2F;源码中包含上述 commit。&lt;&#x2F;p&gt;
+&lt;h1 id=&quot;chu-zhi&quot;&gt;处置&lt;&#x2F;h1&gt;
+&lt;h2 id=&quot;1-lin-shi-zai-xian-hui-fu-tty1&quot;&gt;1. 临时在线恢复 tty1&lt;&#x2F;h2&gt;
+&lt;p&gt;不重启 guest 也可以先重置 tty1：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;bash&quot; class=&quot;language-bash &quot;&gt;&lt;code class=&quot;language-bash&quot; data-lang=&quot;bash&quot;&gt;# 先把前台 VT 切走，避免 tty1 仍处于激活状态
+sudo chvt 3
+
+# 在 tty1 非激活时重启 getty，释放并重新初始化 tty1 状态
+sudo systemctl stop getty@tty1
+sudo systemctl start getty@tty1
+
+# 切回 tty1
+sudo chvt 1
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;实测在 tty1 激活状态下直接 &lt;code&gt;systemctl restart getty@tty1&lt;&#x2F;code&gt; 不一定能清掉异常状态；先切走再 stop&#x2F;start 才可靠。注意这只是临时恢复，只要内核缺陷还在，后续再次触发时仍可能复发。&lt;&#x2F;p&gt;
+&lt;h2 id=&quot;2-che-di-xiu-fu&quot;&gt;2. 彻底修复&lt;&#x2F;h2&gt;
+&lt;ul&gt;
+&lt;li&gt;将 guest 内核升级到包含 &lt;code&gt;vt: serialise the producers of the flip buffer&lt;&#x2F;code&gt; 修复的版本（&amp;gt;= 6.12.120，或发行版回移了补丁的内核）；&lt;&#x2F;li&gt;
+&lt;li&gt;重启进入新内核；&lt;&#x2F;li&gt;
+&lt;li&gt;在修复前避免把虚拟机当生产控制台长时间使用 &lt;code&gt;tty1&lt;&#x2F;code&gt;，或使用 SSH &#x2F; 其他 VT 作为临时入口。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+&lt;h1 id=&quot;zong-jie&quot;&gt;总结&lt;&#x2F;h1&gt;
+&lt;p&gt;这次排查真正花时间的部分不是找到 CVE，而是先证明“不是显示、不是输入法、不是 virt-viewer、不是网络”，再把问题缩小到 guest 内核 tty1：&lt;&#x2F;p&gt;
+&lt;ol&gt;
+&lt;li&gt;&lt;code&gt;event0&lt;&#x2F;code&gt; 完整收到按键 → 排除宿主机输入法和 SPICE 传输；&lt;&#x2F;li&gt;
+&lt;li&gt;只有 &lt;code&gt;tty1&lt;&#x2F;code&gt; 丢字符、其他 VT 正常 → 排除整个键盘子系统；&lt;&#x2F;li&gt;
+&lt;li&gt;用自己的 raw reader &#x2F; uinput + 终端查询序列复现数据损坏 → 定位到 VT flip buffer 无锁并发；&lt;&#x2F;li&gt;
+&lt;li&gt;对应内核版本 &lt;code&gt;6.12.63&lt;&#x2F;code&gt; 落在 CVE-2026-143009 影响范围，修复版本为 6.12.120。&lt;&#x2F;li&gt;
+&lt;&#x2F;ol&gt;
+&lt;p&gt;经验教训：&lt;&#x2F;p&gt;
+&lt;ul&gt;
+&lt;li&gt;看到“卡顿”不要先假设是延迟，也可能是部分事件被静默丢弃并覆盖；&lt;&#x2F;li&gt;
+&lt;li&gt;绕过上层（输入法、查看器）做最小化复现，比盯着客户端日志更有效；&lt;&#x2F;li&gt;
+&lt;li&gt;内核问题可以先在线开 KFENCE &#x2F; bpftrace 取证，不必第一时间重启丢失现场；&lt;&#x2F;li&gt;
+&lt;li&gt;修复前在线重启 getty 只能治标，确认根因后还是要升级内核。&lt;&#x2F;li&gt;
+&lt;&#x2F;ul&gt;
+</content>
+        
+    </entry>
+    <entry xml:lang="en">
+        <title>对 tail -f 使用管道</title>
+        <published>2020-06-06T00:00:00+08:00</published>
+        <updated>2020-06-06T00:00:00+08:00</updated>
+        
+        <author>
+          <name>
+            
+              moxuetianya
+            
+          </name>
+        </author>
+        
+        <link rel="alternate" type="text/html" href="https://blog.juzhong.asia/2020/06/tail-f-pipe/"/>
+        <id>https://blog.juzhong.asia/2020/06/tail-f-pipe/</id>
+        
+        <summary type="html">&lt;h1 id=&quot;dui-tail-f-shi-yong-guan-dao&quot;&gt;对 tail -f 使用管道&lt;&#x2F;h1&gt;
+&lt;p&gt;最近发现 &lt;code&gt;tail -f&lt;&#x2F;code&gt; 时管道后面的程序都会被卡住，才发现 grep，sed，awk 不直接输出到 TTY 时都是带缓冲的。平时跟在 &lt;code&gt;cat&lt;&#x2F;code&gt; 后使用没问题是因为输入管道关闭触发了 flush。本文详细解释其中的坑，以及怎么让 sed, awk, grep 立即 flush。
+&lt;strong&gt;TL;DR&lt;&#x2F;strong&gt;：grep 添加 &lt;code&gt;--line-buffered&lt;&#x2F;code&gt;，sed 添加 &lt;code&gt;-u&lt;&#x2F;code&gt;，awk 调 &lt;code&gt;fflush()&lt;&#x2F;code&gt;。&lt;&#x2F;p&gt;
+&lt;div&gt;
+</summary>
+        
+    </entry>
+    <entry xml:lang="en">
+        <title>VT 下的键盘映射设置</title>
+        <published>2019-12-07T00:00:00+08:00</published>
+        <updated>2019-12-07T00:00:00+08:00</updated>
+        
+        <author>
+          <name>
+            
+              moxuetianya
+            
+          </name>
+        </author>
+        
+        <link rel="alternate" type="text/html" href="https://blog.juzhong.asia/2019/12/virtual-console-keymap/"/>
+        <id>https://blog.juzhong.asia/2019/12/virtual-console-keymap/</id>
+        
+        <summary type="html">&lt;h1 id=&quot;vt-xia-de-jian-pan-ying-she-she-zhi&quot;&gt;VT 下的键盘映射设置&lt;&#x2F;h1&gt;
+&lt;p&gt;最近遇到在 X11 下切换到 TTY 可以用 Ctrl+LeftAlt+Fn 或 Ctrl+RightAlt+Fn，但从 TTY 切换回 X11 只能使用 Ctrl+LeftAlt+Fn 的问题。
+为了手感比较一致今晚解决了这个问题并记录在这里，希望能帮助遇到同样问题的人。&lt;&#x2F;p&gt;
+&lt;p&gt;具体原因是 X11 下的键盘映射由 xkbmap 来管理，它默认提供了比较复杂的配置；但 VT 直接运行在内核上没有经过 X11 它的配置更直接和简单。
+这两份配置的不同导致了在 VT 下 RightAlt 不能正确映射。
+这里我们关心的是 keycode 到 keysym 的映射关系，
+更过关于 scancode, keycode, keysym 的概念解释可以先参考
+&lt;a rel=&quot;noopener&quot; target=&quot;_blank&quot; href=&quot;https:&#x2F;&#x2F;harttle.land&#x2F;2019&#x2F;08&#x2F;08&#x2F;linux-keymap-on-macbook.html&quot;&gt;ArchLinux 键盘映射&lt;&#x2F;a&gt; 的第一小节。
+这个 keycode 到 keysym 的映射关系就是我们常说的 keymap，
+就是装各种系统时要选的键盘布局。
+所有的 keymap 都存在 &lt;code&gt;&#x2F;usr&#x2F;share&#x2F;dbd&#x2F;keymaps&lt;&#x2F;code&gt; 中：&lt;&#x2F;p&gt;
+&lt;pre data-lang=&quot;bash&quot; class=&quot;language-bash &quot;&gt;&lt;code class=&quot;language-bash&quot; data-lang=&quot;bash&quot;&gt;find &amp;#x2F;usr&amp;#x2F;share&amp;#x2F;kbd&amp;#x2F;keymaps&amp;#x2F; -type f
+&lt;&#x2F;code&gt;&lt;&#x2F;pre&gt;
+&lt;p&gt;关键在于 X11 和 VT 中如何选择这些文件，其中每个 .map.gz 文件解压后得到的 .map 文件即为键盘布局文件。文件中的数字表示 keycode，Alt、Control 这样的词即为 keysym。&lt;&#x2F;p&gt;
+&lt;div&gt;
+</summary>
+        
+    </entry>
+</feed>

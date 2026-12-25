@@ -1,0 +1,276 @@
+
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <script src="https://blog.juzhong.asia/js/theme.min.js"></script>
+  <link rel="stylesheet" href="https://blog.juzhong.asia/abridge.css?h=11008b611808be942688" />
+  <link rel="stylesheet" href="https://blog.juzhong.asia/extra.css?h=c4e7981c56f052b93039" />
+  <meta charset="utf-8" />
+  <meta http-equiv="x-ua-compatible" content="ie=edge" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="base" content="https://blog.juzhong.asia" />
+  <meta name="HandheldFriendly" content="True" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="alternate" type="application/atom+xml" title="墨雪天琊 Atom Feed" href="https://blog.juzhong.asia/atom.xml" />
+  <meta name="robots" content="index, follow" />
+  <meta name="googlebot" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
+  <meta name="bingbot" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
+  <title>PVE 节点莫名重启：从 journal 到 BMC SEL，最后查到自带的 softdog 看门狗 | 墨雪天琊</title>
+  <meta name="copyright" content="墨雪天琊" />
+  <meta name="description" content="PVE 节点自己重启、journal 戛然而止、BMC 事件日志一片空白：逐项排除后定位到 watchdog-mux 持有的 10 秒 softdog，附 SEL 判读与放宽方案。" />
+  <link rel="canonical" href="https://blog.juzhong.asia/2026/12/pve-node-reset-softdog-watchdog/" />
+  <meta property="og:url" content="https://blog.juzhong.asia/2026/12/pve-node-reset-softdog-watchdog/" />
+  <meta name="twitter:url" content="https://blog.juzhong.asia/2026/12/pve-node-reset-softdog-watchdog/" />
+  <meta property="og:description" content="PVE 节点自己重启、journal 戛然而止、BMC 事件日志一片空白：逐项排除后定位到 watchdog-mux 持有的 10 秒 softdog，附 SEL 判读与放宽方案。" />
+  <meta name="twitter:description" content="PVE 节点自己重启、journal 戛然而止、BMC 事件日志一片空白：逐项排除后定位到 watchdog-mux 持有的 10 秒 softdog，附 SEL 判读与放宽方案。" />
+  <meta property="og:title" content="PVE 节点莫名重启：从 journal 到 BMC SEL，最后查到自带的 softdog 看门狗 | 墨雪天琊" />
+  <meta name="twitter:title" content="PVE 节点莫名重启：从 journal 到 BMC SEL，最后查到自带的 softdog 看门狗 | 墨雪天琊" />
+  <meta name="twitter:card" content="summary" />
+  <meta property="og:site_name" content="墨雪天琊" />
+  <meta property="og:locale" content="zh_CN" />
+  <meta property="og:type" content="website" />
+  <meta property="og:updated_time" content="2026-12-18" />
+  <script defer src="https://talk.hyvor.com/embed/embed.js" type="module"></script>
+  <script defer src="https://blog.juzhong.asia/js/theme_button.js?h=12a31e87fcbe7a55e953"></script>
+  <script defer src="https://blog.juzhong.asia/js/email.js?h=ee3dd742e11c5014fdef"></script>
+  <script defer src="https://blog.juzhong.asia/js/codecopy.js?h=0a54f99e682443925d3a"></script>
+  <script defer src="https://blog.juzhong.asia/js/elasticlunr.min.js?h=4f648b9e42abdef9c436"></script>
+  <script defer src="https://blog.juzhong.asia/search_index.en.js?h=fbe87f0d3853a837e307"></script>
+  <script defer src="https://blog.juzhong.asia/js/searchjava.js?h=afc943710b713d57871a"></script>
+  <noscript><link rel="stylesheet" href="https://blog.juzhong.asia/nojs.css" /></noscript>
+</head>
+<body>
+  <header>
+    <nav>
+      <div><big><a href="https://blog.juzhong.asia" title="墨雪天琊">墨雪天琊</a></big></div>
+      <div>
+
+        <div>
+          <ul><li><a class="s110" href="https://blog.juzhong.asia/"> 首页 </a></li><li><a class="s110" href="https://blog.juzhong.asia/archive/"> 归档 </a></li><li><a class="s110" href="https://blog.juzhong.asia/updated/"> 最近更新 </a></li><li><a class="s110" href="https://blog.juzhong.asia/tags/"> 标签 </a></li><li><a class="s110" href="https://blog.juzhong.asia/search/"> 搜索 </a></li><li><a class="s110" href="https://blog.juzhong.asia/obsidian/"> 摘录 </a></li><li><i type="reset" id="mode" class="js svgs adjust"></i></ul>
+        </div>
+
+        <div>
+          <div>
+            <form autocomplete=off class="js" name="goSearch" id="searchbox">
+              <div class="searchd">
+                <input id="searchinput" type="text" placeholder="搜索" title="Search" />
+                <button type="submit" title="Search" class="svgs svgm search"></button>
+              </div>
+              <div class="results"><div id="suggestions"></div></div>
+            </form>
+          </div>
+        </div>
+
+      </div>
+    </nav>
+  </header>
+  <main>
+    <article>
+      <h1><a href="https://blog.juzhong.asia/2026/12/pve-node-reset-softdog-watchdog/">PVE 节点莫名重启：从 journal 到 BMC SEL，最后查到自带的 softdog 看门狗</a></h1>
+
+      <span class="s95"> <span class="rpad"></span> 十二月 18, 2026 <span class="rpad"></span> [<a href="https://blog.juzhong.asia/categories/xu-ni-hua-yu-rong-qi/">虚拟化与容器</a>] #<a href="https://blog.juzhong.asia/tags/xu-ni-hua/">虚拟化</a>  #<a href="https://blog.juzhong.asia/tags/diao-shi/">调试</a>  #<a href="https://blog.juzhong.asia/tags/bmc/">bmc</a>  #<a href="https://blog.juzhong.asia/tags/ipmi/">ipmi</a> </span>
+
+    
+
+
+<p>下午三点多，一台跑着近 60 台虚拟机的 Proxmox VE 8.3 宿主机（下称节点 A，2×EPYC、256 线程、1TB 内存）自己重启了。没有人操作它；和它组成两节点集群的节点 B 一切正常。<code>ssh</code> 上去 <code>uptime</code> 只有 9 分钟，上一次启动是 25 天前。</p>
+<p>这篇文章记录整个排查：怎么确认是非正常关机、怎么从日志里读出死前的停顿曲线、怎么把所有「会让机器自己重启」的机制逐项排掉、怎么让 BMC 作证，最后落到 PVE 自带、但和 HA 无关的 softdog 看门狗上。</p>
+<h2 id="xian-bu-san-ge-gai-nian">先补三个概念</h2>
+<p>排查前我在这三个概念上绕过弯路，先说清楚，后面的推理才站得住。</p>
+<ul>
+<li><strong>HA 资源</strong>：PVE 的高可用是可选功能，要把某台虚拟机登记成「HA 资源」才生效。登记之后节点挂了，另一节点会把它拉起来。</li>
+<li><strong>看门狗（watchdog）</strong>：HA 的「隔离」手段。节点一旦承载 HA 资源，<code>pve-ha-lrm</code> 才打开看门狗，之后报不了到就把自己复位——必须保证失联的节点真的死了，否则同一台虚拟机可能在两台宿主上同时运行。</li>
+<li><strong>复位（reset）</strong>：等于按机箱上的 Reset 键。CPU 立刻回到 BIOS，操作系统没有任何收尾机会。它和「重启」的区别就是有没有正常关机这一步。</li>
+</ul>
+<p>我最初的假设是「HA 的看门狗把节点隔离了」。这个假设后来被推翻了，但推翻的过程恰好指向了真凶。</p>
+<h2 id="di-yi-bu-que-ren-shi-fei-zheng-chang-guan-ji">第一步：确认是非正常关机</h2>
+<p>系统日志最后一条停在 15:02:13，戛然而止，没有任何关机流程；新启动的第一秒 journald 就报：</p>
+<pre><code>systemd-journald: File &#x2F;var&#x2F;log&#x2F;journal&#x2F;…&#x2F;system.journal corrupted or uncleanly shut down, renaming and replacing.
+BTRFS info (device nvme0n1p5): start tree-log replay
+BTRFS info (device sda1): start tree-log replay
+</code></pre>
+<p>三个指纹——日志戛然而止、journald 的「不干净关闭」、两块文件系统的日志回放——都指向同一件事：机器是被硬复位的，不是正常重启。</p>
+<p>两个差点把我带偏的地方：</p>
+<ul>
+<li><strong>普通用户看到的 journal 不是系统日志</strong>。我用的账号不是 root，<code>journalctl --list-boots</code> 列出的是「我自己的用户会话」：上一次启动 12-09 结束，中间空了 9 天。实际上那只是我上次登录的时间。系统日志要走 <code>sudo journalctl</code>。</li>
+<li><strong><code>last -x</code> 是空的</strong>不代表没重启过——这台机器的 <code>wtmp</code> 指向 <code>/dev/null</code>。</li>
+</ul>
+<h2 id="di-er-bu-si-qian-9-fen-zhong-de-ting-dun-qu-xian">第二步：死前 9 分钟的停顿曲线</h2>
+<p>拿到系统日志后，先看最后一段。pvestatd、pve-firewall、pve-ha-lrm 这几个互不相干的守护进程，会在自己一次巡回超过 5 秒时打一行日志。它们正好组成了三个独立的「整机卡不卡」探针：</p>
+<table><thead><tr><th>时间</th><th>日志</th><th>读数</th></tr></thead><tbody>
+<tr><td>14:39:40</td><td><code>pvestatd: status update time (5.734 seconds)</code></td><td>开始变慢</td></tr>
+<tr><td>14:53:09 / 14:53:21</td><td><code>pve-firewall: firewall update time (6.505 seconds)</code> / <code>status update time (12.998 seconds)</code></td><td></td></tr>
+<tr><td>14:58:38</td><td><code>status update time (15.143 seconds)</code></td><td></td></tr>
+<tr><td>15:01:27–33</td><td><code>status update time (69.183 seconds)</code> / <code>firewall update time (64.590 seconds)</code> / <code>pve-ha-lrm: loop take too long (74 seconds)</code></td><td>三个进程同时卡一分钟级</td></tr>
+<tr><td>15:02:13</td><td>pvestatd 例行自重启（按周期准点）</td><td>宿主此刻还活着</td></tr>
+<tr><td>—</td><td>日志结束</td><td>几十秒内复位</td></tr>
+<tr><td>15:04:54</td><td>新内核启动</td><td></td></tr>
+</tbody></table>
+<p>再往前翻，这不是偶发：</p>
+<ul>
+<li>同一次启动里，「一次巡回 ≥5 秒」的日志每天有 10–31 次，持续了快一个月；</li>
+<li>12-08、12-15、12-17 各有一次分钟级的卡顿，都自己缓过来了；</li>
+<li>12-17 的内核栈直接点名了元凶之一：</li>
+</ul>
+<pre><code>INFO: task kworker&#x2F;u515:6 blocked for more than 245 seconds.
+Workqueue: events_unbound btrfs_async_reclaim_metadata_space [btrfs]
+ btrfs_start_delalloc_roots+0x9c&#x2F;0x2b0 [btrfs]
+ flush_space+0x1df&#x2F;0x5d0 [btrfs]
+
+INFO: task iou-wrk-19052 blocked for more than 122 seconds.
+ btrfs_inode_lock+0x47&#x2F;0x80 [btrfs]
+ btrfs_buffered_write+0xa4&#x2F;0x9e0 [btrfs]
+</code></pre>
+<p>btrfs 的元数据空间回收把所有写者堵死，连 qemu 的 io_uring 写线程都卡在 <code>buffered_write</code> 上。这台机器的虚拟机盘全在一块 62.9T 的单盘 btrfs 上，已用 87%——它 10 月就因为同一类问题闹过一次，见 <a href="https://blog.juzhong.asia/2026/10/pve-vm-stall-btrfs-log-commit/">PVE 虚拟机每 35 秒卡 3 秒</a>。另一半底子是内存超卖：运行中虚拟机配置的内存合计约 2TB，宿主只有 1TB，swap 用到过 246GB。</p>
+<p>所以停顿是有来源的。但停顿不会让机器重启——总得有什么东西替它按下了 Reset。</p>
+<h2 id="di-san-bu-pai-chu-suo-you-hui-rang-ji-qi-zi-ji-zhong-qi-de-ji-zhi">第三步：排除所有「会让机器自己重启」的机制</h2>
+<table><thead><tr><th>机制</th><th>状态</th><th>怎么查的</th></tr></thead><tbody>
+<tr><td>内核 panic 自动重启</td><td>关</td><td><code>kernel.panic=0</code>、<code>panic_on_oops=0</code> → panic 只会挂住</td></tr>
+<tr><td>systemd 硬件看门狗</td><td>关</td><td><code>systemctl show -p RuntimeWatchdogUSec</code> 为 0</td></tr>
+<tr><td>硬件看门狗驱动</td><td>无</td><td>本次启动的内核日志里只有 <code>softdog</code></td></tr>
+<tr><td>kdump / 崩溃转储</td><td>无</td><td>内核命令行没有 <code>crashkernel=</code>，没装 kdump-tools</td></tr>
+<tr><td>HA 的隔离</td><td>未启用</td><td>集群里没有 HA 资源：<code>pve-ha-lrm</code> 25 天里从未打过 <code>watchdog active</code></td></tr>
+</tbody></table>
+<p>最后一行是翻源码确认的。PVE 的 <code>LRM.pm</code> 里，只有节点上有 HA 服务、且拿到了 agent 锁，才会打开看门狗并打一行 <code>watchdog active</code>：</p>
+<pre data-lang="perl" class="language-perl "><code class="language-perl" data-lang="perl">if (!$fence_request &amp;&amp; $service_count &amp;&amp; $haenv-&gt;quorate()) {
+    if ($self-&gt;get_protected_ha_agent_lock()) {   # 里面才 watchdog_open()
+</code></pre>
+<p>而日志里 LRM 一直停在 <code>status change startup =&gt; wait_for_agent_lock</code>，之后 25 天再无变化。这是「没有 HA 资源」时的正常空转态，不是故障。HA 的看门狗被排除了。</p>
+<h2 id="di-si-bu-rang-bmc-zuo-zheng">第四步：让 BMC 作证</h2>
+<p>到这一步，软件侧能自己复位机器的路径都排掉了，剩下的可能性都在硬件侧：掉电、按钮、BMC 自己的看门狗、过热、硬件错误。这些东西有一个共同的证人——BMC 的事件日志（SEL）。</p>
+<p>这台机器有 Supermicro 的 BMC（<code>/dev/ipmi0</code>），但没装 <code>ipmitool</code>，设备节点是 <code>root 0600</code>。我没有 root，也不建议给 agent 直接开 <code>sudo ipmitool</code>——<code>raw</code>、<code>user</code>、<code>chassis power off</code>、<code>sel clear</code> 这些子命令，每一条都值得单独写一篇事故报告。最后的做法是写了一个只读包装：固定走本机接口、参数白名单重建，只放行读 SEL、传感器和机箱状态的查询，再用一条独立的 sudoers 规则指向它。思路和 <a href="https://blog.juzhong.asia/2026/12/pve-agent-rbac-minimum-privilege/">给 AI agent 开 PVE 权限</a> 那篇一样：能只读就不要给写。</p>
+<p>读出来的东西非常干净。</p>
+<p><strong>BMC 自己的看门狗没运行：</strong></p>
+<pre><code>Watchdog Timer Is:      Stopped
+Watchdog Timer Logging: On
+Timer Expiration Flags: None (0x00)
+</code></pre>
+<p><strong>SEL 里没有任何新事件。</strong> 共 255 条，最后一条停在 25 天前：</p>
+<pre><code>SEL Information
+Entries          : 255
+Percent Used     : 44%
+Last Add Time    : 11&#x2F;23&#x2F;26 13:46:50 +08
+</code></pre>
+<p>BMC 的时钟是对的（<code>sel time get</code> 与系统时间一致），所以「没新事件」是真的没事件。</p>
+<p><strong>最有用的是「掉电的指纹」。</strong> 翻历史记录，每次 BMC 失电再上电，都会成组出现这几类事件：</p>
+<pre><code>11&#x2F;23&#x2F;26 | 13:37:41 | Physical Security Chassis Intru | General Chassis intrusion | Asserted
+11&#x2F;23&#x2F;26 | 13:37:41 | Power Supply PS1 Status | Presence detected | Asserted
+11&#x2F;23&#x2F;26 | 13:37:41 | Power Supply PS2 Status | Presence detected | Asserted
+11&#x2F;23&#x2F;26 | 13:37:41 | Power Supply PS3 Status | Presence detected | Asserted
+11&#x2F;23&#x2F;26 | 13:37:41 | Power Supply PS4 Status | Presence detected | Asserted
+</code></pre>
+<p>过去三年里的每一次断电都有这一组。这次一组都没有——BMC 根本没断过电。电源侧的 <code>AC lost</code>、<code>Failure detected</code> 没有；按钮和 IPMI 强制重启会留的 <code>Power Button pressed</code>、<code>forced by IPMI</code> 没有；温度、风扇、CPU、内存的错误事件也没有。</p>
+<p>还有一个交叉验证让我敢下结论。25 天前那天有过 5 次重启：其中 3 次在 SEL 里有上面这组指纹（真的断过电），另外 2 次没有。journal 里那 2 次重启都是系统自己发起的暖重启。也就是说，<strong>系统自己复位，本来就不会在 SEL 里留痕迹</strong>——这次的情况和它们完全一致。</p>
+<h2 id="zhen-xiong-watchdog-mux-yu-na-10-miao">真凶：watchdog-mux 与那 10 秒</h2>
+<p>HA 的看门狗被排除了，但看门狗设备本身还开着：</p>
+<pre><code>$ cat &#x2F;sys&#x2F;class&#x2F;watchdog&#x2F;watchdog0&#x2F;{identity,timeout,state}
+Software Watchdog
+10
+active
+</code></pre>
+<p>持有它的不是 <code>pve-ha-lrm</code>，而是 <code>watchdog-mux.service</code>。这是 PVE 在<strong>每台</strong>节点上默认启用的服务：它打开 <code>/dev/watchdog</code>，把内核 softdog 的超时从模块默认的 60 秒改成 10 秒，然后一直喂狗。HA 的 LRM 只是它的一个可选客户端——没有客户端时它照样喂，只有客户端过期才停。</p>
+<p>也就是说，即使完全不用 HA，每台 PVE 节点都自带一个「整机卡死 10 秒就硬复位」的看门狗。它每隔多久喂一次？不需要 root 也能量——<code>/proc/&lt;pid&gt;/schedstat</code> 的第三个字段是进程累计被调度的次数，做两次差就行：</p>
+<pre><code>$ p=$(pgrep -x watchdog-mux); cut -d&#x27; &#x27; -f3 &#x2F;proc&#x2F;$p&#x2F;schedstat; sleep 30; cut -d&#x27; &#x27; -f3 &#x2F;proc&#x2F;$p&#x2F;schedstat
+26263
+26293
+</code></pre>
+<p>30 秒调度了 30 次。从它启动算起 7 小时 18 分，累计 26293 次，也是每秒一次。</p>
+<p>于是整条链子接上了：宿主在 15:02 前后进入一次全局性停顿，<code>watchdog-mux</code> 连续约 10 秒没能喂狗，内核 softdog 复位机器。</p>
+<p>需要说清楚的是，这是排除法的结论——softdog 触发时不留任何痕迹。但 BMC 侧的「零事件」关掉了掉电、按钮、BMC 看门狗、硬件错误上报；<code>kernel.panic=0</code> 关掉了其余软件路径；剩下唯一能「自己复位且不留 BMC 痕迹」的就是它。</p>
+<h2 id="wei-shen-me-xu-ni-ji-quan-du-zhong-qi-liao">为什么虚拟机全都重启了</h2>
+<p>虚拟机就是宿主机上的进程，运行状态全在宿主机内存里。宿主机一复位，这些进程连同内存瞬间消失——对每台虚拟机来说等于被直接拔了电源。</p>
+<p>宿主机起来之后，PVE 的 <code>pve-guests</code> 服务把配置了 <code>onboot: 1</code> 的虚拟机逐台重新开机。这台机器上几乎所有虚拟机都设了自启，于是 15:08 到 15:14 之间 56 台依次起来，1 台在开机风暴里超时失败。从使用者的角度看，就是「所有虚拟机同时断了十几分钟」。</p>
+<h2 id="10-miao-shi-bu-shi-tai-yan-liao">10 秒是不是太严了</h2>
+<p>先把这 10 秒卡的是什么说清楚：它卡的<strong>不是「机器慢」</strong>，而是「mux 这个每秒醒一次的常驻小进程连续 10 秒完全没机会跑」。同一台机器上，70 秒和 245 秒的停顿都发生过，都没有触发复位——那时 pvestatd、防火墙、LRM 全卡住了，mux 没卡。它对日常负载并不严格，严格之处在于：哪怕整机只僵 15 秒，也会被复位、所有虚拟机一起重启。</p>
+<p>这个值是为 HA 设计的：节点死了要尽快隔离，HA 资源才能尽早去别的节点拉起。不用的集群没有理由留这么激进的值。而且它<strong>写死在二进制里</strong>——<code>watchdog-mux</code> 不收任何命令行参数，<code>-h</code> 都是直接去开设备。</p>
+<p>想放宽，只能换喂狗的人。三个选项：</p>
+<table><thead><tr><th>方案</th><th>效果</th><th>代价</th></tr></thead><tbody>
+<tr><td>不动（10 秒）</td><td>真卡死约 10 秒后自动恢复</td><td>整机短暂僵一下也全部重启</td></tr>
+<tr><td>放宽到 60 秒</td><td>僵 ≥60 秒才复位，短暂的全僵能扛过去</td><td>偏离 PVE 默认；日后启用 HA 前必须还原</td></tr>
+<tr><td>关掉</td><td>永不自动复位</td><td>真卡死要人经 BMC 手动重启，夜里没人就是几小时</td></tr>
+</tbody></table>
+<p>我倾向第二个：关掉 mux，让 systemd 的 PID 1 自己持有 softdog。</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">systemctl disable --now watchdog-mux.service
+echo softdog &gt; &#x2F;etc&#x2F;modules-load.d&#x2F;softdog.conf
+mkdir -p &#x2F;etc&#x2F;systemd&#x2F;system.conf.d
+printf &#x27;[Manager]\nRuntimeWatchdogSec=60\n&#x27; &gt; &#x2F;etc&#x2F;systemd&#x2F;system.conf.d&#x2F;10-watchdog.conf
+# 重启一次宿主机，PID 1 只在启动时打开 &#x2F;dev&#x2F;watchdog
+</code></pre>
+<p>重启后用 <code>systemctl show -p RuntimeWatchdogUSec</code>（应为 <code>1min</code>）和 <code>/sys/class/watchdog/watchdog0/timeout</code>（应为 60）验证。两个前提要记住：PVE 的 HA 依赖 mux 的 socket，日后要启用 HA 资源必须先还原；而且不能保证 60 秒一定扛得过去——没人知道那次如果放着不管会僵多久。</p>
+<p>这些都还没执行。它也只是减轻后果：停顿的来源（内存超卖、那块 87% 满的 btrfs）不解决，下次照样停顿。</p>
+<h2 id="fu-pan">复盘</h2>
+<ul>
+<li><strong>普通用户的 journal 不是系统日志</strong>。<code>--list-boots</code> 只按自己的用户会话划分，会造出「空了 9 天」的假象。</li>
+<li><strong>非正常关机看三个指纹</strong>：日志戛然而止、journald 的「不干净关闭」、文件系统日志回放。</li>
+<li><strong>判 PVE 有没有在用 HA</strong>：搜 <code>watchdog active</code>。没有就是没有；<code>wait_for_agent_lock</code> 是空转态，不是故障。</li>
+<li><strong><code>pve-ha-lrm: loop take too long</code></strong> 不是 HA 的问题，它是「整机变慢」的又一个探针。</li>
+<li><strong>SEL 里的掉电指纹</strong>：成组的 <code>Chassis intrusion + PSx Presence detected</code> = BMC 冷启动。系统自己复位不留事件。读之前先 <code>sel time get</code> 核对 BMC 时钟。</li>
+<li><strong><code>sel elist N</code> 给的是最旧的 N 条</strong>，要最新的得全量再 <code>tail</code>。</li>
+<li><strong>谁持有看门狗、超时多少</strong>：<code>/sys/class/watchdog/watchdog0/</code>。进程的唤醒频率不用 root：<code>schedstat</code> 第三字段做差。</li>
+<li><strong>pvestatd、pve-firewall 的 <code>update time</code> 日志</strong>是现成的整机停顿探针，平时静默，超过 5 秒才出声。</li>
+<li><strong>对照组</strong>：同机柜另一节点没重启，先排除掉电这类共同外因。</li>
+<li><strong>重启后的体检</strong>：<code>/proc/pressure/{memory,io,cpu}</code> 的 <code>total=</code> 是自启动以来的累计停顿时间，不需要任何历史数据。</li>
+</ul>
+<h2 id="zui-hou">最后</h2>
+<p>这次事故的因果链是：长期的内存超卖和一块快满的 btrfs，让宿主一直处在「随时会停顿」的状态；某次停顿深到连每秒喂一次的看门狗都喂不上，PVE 自带的 10 秒 softdog 就把整机复位了。看门狗没有做错事——它按设计工作，把一台可能已经死透的机器在 10 秒内拉了回来。问题在于，对一个不用 HA 的集群，这份「保险」的保费是近 60 台虚拟机同时硬重启。</p>
+<p>真正的修复在别处：把超卖降下来、给那块 btrfs 腾空间（或者换掉它）、开 sysstat 和 BMC 告警，让下一次停顿有曲线可查。</p>
+
+      <nav>
+        <div>
+          <a href="https://blog.juzhong.asia/2026/12/qingjian-shift-release-stuck/">&#8249; 青简输入法吃掉 Shift 抬起：一个修饰键事件如何让 kitty 的 Ctrl 组合键变成终端快捷键</a>
+        </div>
+        <div>
+          <a href="https://blog.juzhong.asia/2026/12/xremap-space-repeat-qingjian-ibus/"> 按一次空格无限连发：xremap + 青简 IBus + GTK 输入乱序排查记 &#8250;</a>
+        </div>
+      </nav>
+    </article>
+
+    <div class="sblock">
+      <div class="blockdiv sticky">
+        <a class="b s150" href="#">索引</a>
+        <div>
+          <a href="#xian-bu-san-ge-gai-nian">先补三个概念</a>
+        </div>
+        <div>
+          <a href="#di-yi-bu-que-ren-shi-fei-zheng-chang-guan-ji">第一步：确认是非正常关机</a>
+        </div>
+        <div>
+          <a href="#di-er-bu-si-qian-9-fen-zhong-de-ting-dun-qu-xian">第二步：死前 9 分钟的停顿曲线</a>
+        </div>
+        <div>
+          <a href="#di-san-bu-pai-chu-suo-you-hui-rang-ji-qi-zi-ji-zhong-qi-de-ji-zhi">第三步：排除所有「会让机器自己重启」的机制</a>
+        </div>
+        <div>
+          <a href="#di-si-bu-rang-bmc-zuo-zheng">第四步：让 BMC 作证</a>
+        </div>
+        <div>
+          <a href="#zhen-xiong-watchdog-mux-yu-na-10-miao">真凶：watchdog-mux 与那 10 秒</a>
+        </div>
+        <div>
+          <a href="#wei-shen-me-xu-ni-ji-quan-du-zhong-qi-liao">为什么虚拟机全都重启了</a>
+        </div>
+        <div>
+          <a href="#10-miao-shi-bu-shi-tai-yan-liao">10 秒是不是太严了</a>
+        </div>
+        <div>
+          <a href="#fu-pan">复盘</a>
+        </div>
+        <div>
+          <a href="#zui-hou">最后</a>
+        </div>
+      </div>
+    </div>
+  </main>
+  <footer>
+    <div class="c">
+      <nav class="tpad"><div></div></nav>
+      <p> &copy; <span id="year">2026</span> 墨雪天琊</p>
+      <p>Powered by <a href="https://www.getzola.org/" target="_blank">Zola</a> & <a href="https://github.com/jieiku/abridge/" target="_blank">Abridge</a></p>
+    </div>
+  </footer><span class="topout">
+<span class="topleft"> </span><a href="#" class="top" title="Back to Top"><i class="svgs svgh angu"></i></a>
+</span>
+</body>
+</html>

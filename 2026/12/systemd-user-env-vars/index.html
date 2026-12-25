@@ -1,0 +1,490 @@
+
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <script src="https://blog.juzhong.asia/js/theme.min.js"></script>
+  <link rel="stylesheet" href="https://blog.juzhong.asia/abridge.css?h=11008b611808be942688" />
+  <link rel="stylesheet" href="https://blog.juzhong.asia/extra.css?h=c4e7981c56f052b93039" />
+  <meta charset="utf-8" />
+  <meta http-equiv="x-ua-compatible" content="ie=edge" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="base" content="https://blog.juzhong.asia" />
+  <meta name="HandheldFriendly" content="True" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="alternate" type="application/atom+xml" title="墨雪天琊 Atom Feed" href="https://blog.juzhong.asia/atom.xml" />
+  <meta name="robots" content="index, follow" />
+  <meta name="googlebot" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
+  <meta name="bingbot" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
+  <title>systemd --user 环境变量：从 remote-viewer 启动慢到 xdg-desktop-portal 超时 | 墨雪天琊</title>
+  <meta name="copyright" content="墨雪天琊" />
+  <meta name="description" content="remote-viewer 启动慢排查：根因是 systemd --user 环境缺少 WAYLAND_DISPLAY，portal 启动超时；记录环境变量传递原理与修复脚本。" />
+  <link rel="canonical" href="https://blog.juzhong.asia/2026/12/systemd-user-env-vars/" />
+  <meta property="og:url" content="https://blog.juzhong.asia/2026/12/systemd-user-env-vars/" />
+  <meta name="twitter:url" content="https://blog.juzhong.asia/2026/12/systemd-user-env-vars/" />
+  <meta property="og:description" content="remote-viewer 启动慢排查：根因是 systemd --user 环境缺少 WAYLAND_DISPLAY，portal 启动超时；记录环境变量传递原理与修复脚本。" />
+  <meta name="twitter:description" content="remote-viewer 启动慢排查：根因是 systemd --user 环境缺少 WAYLAND_DISPLAY，portal 启动超时；记录环境变量传递原理与修复脚本。" />
+  <meta property="og:title" content="systemd --user 环境变量：从 remote-viewer 启动慢到 xdg-desktop-portal 超时 | 墨雪天琊" />
+  <meta name="twitter:title" content="systemd --user 环境变量：从 remote-viewer 启动慢到 xdg-desktop-portal 超时 | 墨雪天琊" />
+  <meta name="twitter:card" content="summary" />
+  <meta property="og:site_name" content="墨雪天琊" />
+  <meta property="og:locale" content="zh_CN" />
+  <meta property="og:type" content="website" />
+  <meta property="og:updated_time" content="2026-12-15" />
+  <script defer src="https://talk.hyvor.com/embed/embed.js" type="module"></script>
+  <script defer src="https://blog.juzhong.asia/js/theme_button.js?h=12a31e87fcbe7a55e953"></script>
+  <script defer src="https://blog.juzhong.asia/js/email.js?h=ee3dd742e11c5014fdef"></script>
+  <script defer src="https://blog.juzhong.asia/js/codecopy.js?h=0a54f99e682443925d3a"></script>
+  <script defer src="https://blog.juzhong.asia/js/elasticlunr.min.js?h=4f648b9e42abdef9c436"></script>
+  <script defer src="https://blog.juzhong.asia/search_index.en.js?h=fbe87f0d3853a837e307"></script>
+  <script defer src="https://blog.juzhong.asia/js/searchjava.js?h=afc943710b713d57871a"></script>
+  <noscript><link rel="stylesheet" href="https://blog.juzhong.asia/nojs.css" /></noscript>
+</head>
+<body>
+  <header>
+    <nav>
+      <div><big><a href="https://blog.juzhong.asia" title="墨雪天琊">墨雪天琊</a></big></div>
+      <div>
+
+        <div>
+          <ul><li><a class="s110" href="https://blog.juzhong.asia/"> 首页 </a></li><li><a class="s110" href="https://blog.juzhong.asia/archive/"> 归档 </a></li><li><a class="s110" href="https://blog.juzhong.asia/updated/"> 最近更新 </a></li><li><a class="s110" href="https://blog.juzhong.asia/tags/"> 标签 </a></li><li><a class="s110" href="https://blog.juzhong.asia/search/"> 搜索 </a></li><li><a class="s110" href="https://blog.juzhong.asia/obsidian/"> 摘录 </a></li><li><i type="reset" id="mode" class="js svgs adjust"></i></ul>
+        </div>
+
+        <div>
+          <div>
+            <form autocomplete=off class="js" name="goSearch" id="searchbox">
+              <div class="searchd">
+                <input id="searchinput" type="text" placeholder="搜索" title="Search" />
+                <button type="submit" title="Search" class="svgs svgm search"></button>
+              </div>
+              <div class="results"><div id="suggestions"></div></div>
+            </form>
+          </div>
+        </div>
+
+      </div>
+    </nav>
+  </header>
+  <main>
+    <article>
+      <h1><a href="https://blog.juzhong.asia/2026/12/systemd-user-env-vars/">systemd --user 环境变量：从 remote-viewer 启动慢到 xdg-desktop-portal 超时</a></h1>
+
+      <span class="s95"> <span class="rpad"></span> 十二月 15, 2026 <span class="rpad"></span> [<a href="https://blog.juzhong.asia/categories/linux-yu-xi-tong/">Linux 与系统</a>] #<a href="https://blog.juzhong.asia/tags/systemd/">systemd</a>  #<a href="https://blog.juzhong.asia/tags/wayland/">Wayland</a>  #<a href="https://blog.juzhong.asia/tags/waypipe/">waypipe</a>  #<a href="https://blog.juzhong.asia/tags/diao-shi/">调试</a> </span>
+
+    
+
+
+<h2 id="xian-xiang">现象</h2>
+<p>通过 SSH + <code>waypipe</code> 连到远端主机，在 tmux pane 里执行：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">remote-viewer vnc:&#x2F;&#x2F;192.168.5.99:5901
+</code></pre>
+<p>命令不报错、不退提示符、终端也没有任何输出，但<strong>窗口很久都不出来</strong>。
+本地其实用 Remmina 连同一个 VNC 地址是正常的，QEMU 的 VNC 端口也在监听：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">ss -ltnp | grep 5901
+# LISTEN 0 1 0.0.0.0:5901 0.0.0.0:* users:((&quot;qemu-system-x86&quot;,pid=1841534,fd=33))
+</code></pre>
+<p>一开始以为是 <code>remote-viewer</code> 连不上、参数写错，或者没有图形环境。
+但进程是活着的，<code>timeout 5 remote-viewer ...</code> 也只会在 5 秒时被超时杀掉，
+不会报错退出。问题变成了：<strong>它到底卡在哪？</strong></p>
+<h2 id="huan-jing-bei-jing">环境背景</h2>
+<p>这台机器的图形链路有两层：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">本地桌面 (X11&#x2F;Wayland)
+   │
+   ├── sshd X11 forwarding
+   │      DISPLAY=127.0.0.1:10.0
+   │
+   └── waypipe ssh (SSH 连接)
+          WAYLAND_DISPLAY=wayland-x9NJik5pyu
+          XDG_RUNTIME_DIR=&#x2F;run&#x2F;user&#x2F;1000
+</code></pre>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">echo &quot;DISPLAY=$DISPLAY&quot;
+echo &quot;WAYLAND_DISPLAY=$WAYLAND_DISPLAY&quot;
+echo &quot;XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR&quot;
+# DISPLAY=127.0.0.1:10.0
+# WAYLAND_DISPLAY=wayland-x9NJik5pyu
+# XDG_RUNTIME_DIR=&#x2F;run&#x2F;user&#x2F;1000
+</code></pre>
+<p><code>remote-viewer</code> 是 GTK 程序，会优先使用 Wayland 后端；
+<code>wayland-x9NJik5pyu</code> 是 waypipe 在远端创建的 socket。
+排查的目标是让这个图形程序走 Wayland 正常显示，而不是退回 X11。</p>
+<h2 id="pai-cha-guo-cheng">排查过程</h2>
+<h3 id="1-xian-que-ren-wayland-display-ben-shen-shi-fou-you-xiao">1. 先确认 Wayland display 本身是否有效</h3>
+<p>检查 socket 和监听者：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">ls -l &#x2F;run&#x2F;user&#x2F;1000&#x2F;wayland-x9NJik5pyu
+ss -xlp | grep wayland
+# wayland-x9NJik5pyu ... users:((&quot;waypipe&quot;,pid=2185729,fd=4))
+</code></pre>
+<p>再用 <code>wayland-info</code> 实际探测：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">WAYLAND_DISPLAY=wayland-x9NJik5pyu XDG_RUNTIME_DIR=&#x2F;run&#x2F;user&#x2F;1000 wayland-info
+# interface: &#x27;wl_compositor&#x27;, version: 6, name: 1
+# interface: &#x27;wl_shm&#x27;,        version: 1, name: 2
+# ...
+</code></pre>
+<p><strong><code>WAYLAND_DISPLAY</code> 当前值是好的</strong>，waypipe 转发链路也通。</p>
+<p>中间还发现一个容易混淆的点：tmux 的 global 环境里曾经是另一个名字
+<code>wayland-A7XkOftD</code>，但 runtime 目录里根本没有这个 socket：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">tmux show-environment -g | grep WAYLAND
+# WAYLAND_DISPLAY=wayland-A7XkOftD   ← 不存在的旧值
+</code></pre>
+<p>用它会直接报 <code>failed to create display: No such file or directory</code>。
+不过当前 pane/session 使用的是正确的 <code>wayland-x9NJik5pyu</code>，所以这不是本次卡住的根因，
+但顺手把 tmux 环境也修正了。</p>
+<h3 id="2-zou-pian-de-fang-xiang-qiang-zhi-x11-neng-chu-chuang-kou">2. 走偏的方向：强制 X11 能出窗口</h3>
+<p>作为验证，强制 GTK 走 X11 后端：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">env -u WAYLAND_DISPLAY GDK_BACKEND=x11 \
+    remote-viewer vnc:&#x2F;&#x2F;192.168.5.99:5901
+</code></pre>
+<p>再加上绕开 session bus：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">env -u WAYLAND_DISPLAY GDK_BACKEND=x11 \
+    DBUS_SESSION_BUS_ADDRESS=unix:path=&#x2F;tmp&#x2F;no-such-bus \
+    remote-viewer vnc:&#x2F;&#x2F;192.168.5.99:5901
+</code></pre>
+<p>这时窗口很快出现，<code>xwininfo</code> 也能看到 <code>"QEMU (1)"</code> 的 <code>remote-viewer</code> 窗口。
+这说明：</p>
+<ul>
+<li>VNC 地址、端口、QEMU 都正常；</li>
+<li>程序不是不能跑，只是启动阶段被什么东西卡住了；</li>
+<li>强制 X11 + 绕过 D-Bus 是「绕过」，不是根因修复。</li>
+</ul>
+<h3 id="3-strace-zhua-dao-25-miao-chao-shi">3. strace 抓到 25 秒超时</h3>
+<p>用 strace 看系统调用：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">timeout 4 strace -f -e trace=connect,sendmsg -s 300 \
+    -o &#x2F;tmp&#x2F;rv.strace \
+    remote-viewer vnc:&#x2F;&#x2F;192.168.5.99:5901
+</code></pre>
+<p>在 <code>strace</code> 输出里可以看到：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">connect(5, {sa_family=AF_UNIX, sun_path=&quot;&#x2F;run&#x2F;user&#x2F;1000&#x2F;bus&quot;}, 110) = 0
+sendmsg(5, ... &quot;&#x2F;org&#x2F;freedesktop&#x2F;DBus&quot;
+              &quot;org.freedesktop.DBus&quot;
+              &quot;StartServiceByName&quot;
+              ... &quot;org.freedesktop.portal.Desktop&quot; ...) = ...
+...
+ppoll([{fd=5, events=POLLIN}], 1, {tv_sec=24, tv_nsec=999999000}, NULL, 8) = ...
+</code></pre>
+<p><code>remote-viewer</code> 本身的 Wayland 连接没问题，
+但是 GTK/GIO 在启动过程中去问了 D-Bus 上的 <code>org.freedesktop.portal.Desktop</code>，
+然后在一个约 <strong>25 秒</strong>的超时上等待。</p>
+<h3 id="4-cha-kan-portal-xiang-guan-yong-hu-fu-wu">4. 查看 portal 相关用户服务</h3>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">systemctl --user status xdg-desktop-portal.service xdg-desktop-portal-gtk.service
+</code></pre>
+<p>输出里有非常关键的两行：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">xdg-desktop-por[1962087]: cannot open display:
+</code></pre>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">systemd[1418]: xdg-desktop-portal.service: start operation timed out. Terminating.
+systemd[1418]: Failed to start xdg-desktop-portal.service - Portal service.
+</code></pre>
+<p>进一步看服务失败原因：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">journalctl --user -u xdg-desktop-portal-gtk.service -n 30
+</code></pre>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">xdg-desktop-por[1962087]: cannot open display:
+systemd[1418]: xdg-desktop-portal-gtk.service: Main process exited, code=exited, status=1&#x2F;FAILURE
+</code></pre>
+<p><code>xdg-desktop-portal-gtk</code> 是 GTK 实现的 portal 后端，它也是 GTK 程序，
+启动时需要能打开 display。可它由 systemd <code>--user</code> 拉起，看不到当前 shell 的
+<code>WAYLAND_DISPLAY</code>。</p>
+<h3 id="5-dui-bi-shell-huan-jing-he-systemd-user-huan-jing">5. 对比 shell 环境和 systemd --user 环境</h3>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash"># shell 里
+echo &quot;WAYLAND_DISPLAY=$WAYLAND_DISPLAY&quot;
+# WAYLAND_DISPLAY=wayland-x9NJik5pyu
+
+# systemd 用户管理器里
+systemctl --user show-environment | grep -E &#x27;WAYLAND|XDG_RUNTIME|DISPLAY&#x27;
+# XDG_RUNTIME_DIR=&#x2F;run&#x2F;user&#x2F;1000
+# DBUS_SESSION_BUS_ADDRESS=unix:path=&#x2F;run&#x2F;user&#x2F;1000&#x2F;bus
+</code></pre>
+<p><strong><code>WAYLAND_DISPLAY</code> 是空的。</strong></p>
+<p>到这里根因清楚了：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">shell: WAYLAND_DISPLAY=wayland-x9NJik5pyu
+  └── remote-viewer 自己能用它连 waypipe
+
+remote-viewer → GTK → D-Bus → org.freedesktop.portal.Desktop
+  └── systemd --user 拉起 xdg-desktop-portal-gtk
+        └── 没继承 shell 的 WAYLAND_DISPLAY
+              └── cannot open display，退出
+                    └── portal 启动等 25s 超时
+                          └── GTK 初始化被阻塞，窗口迟迟不出现
+</code></pre>
+<h2 id="yuan-li-liang-ge-huan-jing-bu-shi-tong-yi-ge">原理：两个“环境”不是同一个</h2>
+<h3 id="shell-huan-jing">shell 环境</h3>
+<p>环境变量是进程属性，父进程 <code>fork()</code> 时复制，<code>execve()</code> 时传给子进程。
+你在终端里执行：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">remote-viewer vnc:&#x2F;&#x2F;...
+</code></pre>
+<p>它继承的是<strong>当前 shell/tmux pane 的环境</strong>，包括 <code>WAYLAND_DISPLAY</code>、<code>XDG_RUNTIME_DIR</code>、
+<code>DISPLAY</code> 等。</p>
+<h3 id="systemd-user-huan-jing">systemd --user 环境</h3>
+<p>每个用户有一个 <code>systemd --user</code> 实例（<code>user@1000.service</code>），
+它由 PAM 的 <code>pam_systemd</code> 在登录时启动（或者开启 linger 后开机启动），
+负责管理用户级的 service、socket、timer 等。</p>
+<p>这个实例有自己独立的环境表，<strong>不会自动跟随你后来打开的任意 shell</strong>。
+所有由 systemd --user 拉起的服务，包括通过 D-Bus 激活的服务，
+默认继承的是 systemd --user manager 的环境，而不是发起请求那个 shell 的环境。</p>
+<p>相关命令：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">systemctl --user show-environment          # 查看用户管理器环境
+systemctl --user set-environment KEY=VAL   # 修改，对之后启动的单元生效
+systemctl --user import-environment VAR    # 从当前调用者环境导入
+systemctl --user set-environment -u VAR    # 删除
+</code></pre>
+<p>注意：</p>
+<ul>
+<li><code>set-environment</code> / <code>import-environment</code> <strong>只对之后启动的单元生效</strong>；已经运行的服务不会自动更新，需要 <code>restart</code>。</li>
+<li>服务也可以通过 <code>Environment=</code>、<code>EnvironmentFile=</code>、<code>~/.config/environment.d/*.conf</code> 定义环境。</li>
+<li>D-Bus 激活的服务除了 systemd 环境，还涉及 D-Bus 守护进程的 activation environment，
+所以常用 <code>dbus-update-activation-environment --systemd VAR...</code> 同时更新两边。</li>
+</ul>
+<h3 id="wayland-ke-hu-duan-ru-he-zhao-xian-shi-fu-wu">Wayland 客户端如何找显示服务</h3>
+<p>Wayland 客户端并不通过 <code>DISPLAY</code> 找 X server，而是连接 Unix socket：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">$XDG_RUNTIME_DIR&#x2F;$WAYLAND_DISPLAY
+</code></pre>
+<p>例如：</p>
+<pre data-lang="text" class="language-text "><code class="language-text" data-lang="text">&#x2F;run&#x2F;user&#x2F;1000&#x2F;wayland-x9NJik5pyu
+</code></pre>
+<p>在 waypipe 场景下：</p>
+<ul>
+<li><code>waypipe ssh</code> 在远端生成一个随机名字的 socket，例如 <code>wayland-x9NJik5pyu</code>；</li>
+<li>它设置当前登录 shell 的 <code>WAYLAND_DISPLAY</code> 指向这个 socket；</li>
+<li>远端 Wayland 客户端连接这个 socket，由 waypipe 通过 SSH 把图形协议转发到本地。</li>
+</ul>
+<p>所以 <code>remote-viewer</code> 进程本身拿到 shell 的 <code>WAYLAND_DISPLAY</code> 就足够连上 Waypipe；
+这一点没有问题。</p>
+<h3 id="gtk-wei-shen-me-hui-diao-yong-xdg-desktop-portal">GTK 为什么会调用 xdg-desktop-portal</h3>
+<p><code>xdg-desktop-portal</code> 是桌面的统一 D-Bus 接口层，给应用提供：</p>
+<ul>
+<li>文件选择器（FileChooser）</li>
+<li>截图、录屏、屏幕共享（Screenshot / ScreenCast）</li>
+<li>禁止休眠、屏保（Inhibit）</li>
+<li>打印、通知、打开 URI</li>
+<li>系统主题/设置查询（Settings）</li>
+<li>密钥服务（Secret）</li>
+</ul>
+<p>Wayland 下应用权限更受限，portal 尤其常见。
+GTK3 在运行时会探测 portal 的相关接口（文件选择、截图、Inhibit 等）。
+关键是：</p>
+<blockquote>
+<p><strong>不需要 ≠ 不会被调用。</strong></p>
+</blockquote>
+<p>即使你只是看一个 VNC 画面，GTK 依然可能去查询 portal 的能力或版本。
+如果根本没安装 portal，D-Bus 调用会快速失败并降级；但如果<strong>装了且坏了</strong>，
+服务激活过程一直等到超时，反而会拖死应用启动。</p>
+<h3 id="wei-shen-me-shi-25-miao">为什么是 25 秒</h3>
+<p>GDBus / glib 的同步 D-Bus 调用默认超时约 25 秒（<code>ppoll</code> 里看到的
+<code>tv_sec=24, tv_nsec=999999999</code> 就是 25 秒）。
+<code>xdg-desktop-portal.service</code> 启动时又要去激活 <code>xdg-desktop-portal-gtk.service</code>，
+而 gtk 后端因为 <code>cannot open display</code> 立刻退出；systemd 的启动事务超时也是几十秒。
+多个超时叠加起来，表现就是 <code>remote-viewer</code> 命令挂在那里很久，
+甚至好几十秒都没有窗口。</p>
+<h2 id="jie-jue-fang-an">解决方案</h2>
+<h3 id="li-ji-xiu-fu">立即修复</h3>
+<p>把当前有效的 <code>WAYLAND_DISPLAY</code> 和 <code>XDG_RUNTIME_DIR</code> 同步进 systemd --user 环境，
+然后重置并重启 portal：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">systemctl --user set-environment \
+    WAYLAND_DISPLAY=&quot;$WAYLAND_DISPLAY&quot; \
+    XDG_RUNTIME_DIR=&quot;$XDG_RUNTIME_DIR&quot;
+
+dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_RUNTIME_DIR
+
+systemctl --user reset-failed xdg-desktop-portal.service xdg-desktop-portal-gtk.service
+systemctl --user restart xdg-desktop-portal.service
+</code></pre>
+<p>验证：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">systemctl --user show-environment | grep WAYLAND
+# WAYLAND_DISPLAY=wayland-x9NJik5pyu
+
+systemctl --user status xdg-desktop-portal.service xdg-desktop-portal-gtk.service
+# active (running)
+# active (running)
+</code></pre>
+<p>之后直接启动：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">remote-viewer vnc:&#x2F;&#x2F;192.168.5.99:5901
+</code></pre>
+<p>不需要 <code>GDK_BACKEND=x11</code>，也不需要绕开 D-Bus。</p>
+<h3 id="xie-cheng-shou-dong-jiao-ben-systemd-envupdate">写成手动脚本 <code>systemd-envupdate</code></h3>
+<p>waypipe 每次连接生成的 socket 名字可能不同，手工敲一长串变量容易漏。
+可以放一个脚本在 <code>~/.my_local/bin/systemd-envupdate</code>：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">#!&#x2F;usr&#x2F;bin&#x2F;env bash
+set -euo pipefail
+
+runtime_dir=&quot;${XDG_RUNTIME_DIR:-&#x2F;run&#x2F;user&#x2F;$(id -u)}&quot;
+wd=&quot;${1:-${WAYLAND_DISPLAY:-}}&quot;
+
+# 1. 校验当前 WAYLAND_DISPLAY 对应的 socket 真的存在
+if [ -z &quot;$wd&quot; ] || [ ! -S &quot;$runtime_dir&#x2F;$wd&quot; ]; then
+    # 2. 如果当前值无效，从正在监听的 wayland-* socket 中自动探测
+    wd=&quot;$(ss -xlH 2&gt;&#x2F;dev&#x2F;null \
+        | awk &#x27;$2 == &quot;LISTEN&quot; {print $5}&#x27; \
+        | awk -F&#x2F; &#x27;{print $NF}&#x27; \
+        | grep -E &#x27;^wayland-&#x27; | sort -u | head -n1 || true)&quot;
+fi
+
+if [ -z &quot;$wd&quot; ] || [ ! -S &quot;$runtime_dir&#x2F;$wd&quot; ]; then
+    echo &quot;systemd-envupdate: no valid Wayland display found&quot; &gt;&amp;2
+    exit 1
+fi
+
+# 3. 同步到 systemd --user 和 D-Bus 激活环境
+systemctl --user set-environment \
+    WAYLAND_DISPLAY=&quot;$wd&quot; \
+    XDG_RUNTIME_DIR=&quot;$runtime_dir&quot;
+
+dbus-update-activation-environment --systemd \
+    WAYLAND_DISPLAY XDG_RUNTIME_DIR 2&gt;&#x2F;dev&#x2F;null || true
+
+# 4. 先重启 portal-gtk，再重启 portal 主服务
+systemctl --user reset-failed \
+    xdg-desktop-portal.service \
+    xdg-desktop-portal-gtk.service &gt;&#x2F;dev&#x2F;null 2&gt;&amp;1 || true
+systemctl --user restart xdg-desktop-portal-gtk.service &gt;&#x2F;dev&#x2F;null 2&gt;&amp;1 || true
+systemctl --user restart xdg-desktop-portal.service &gt;&#x2F;dev&#x2F;null 2&gt;&amp;1 || true
+
+echo &quot;WAYLAND_DISPLAY=$wd&quot;
+echo &quot;XDG_RUNTIME_DIR=$runtime_dir&quot;
+</code></pre>
+<p>使用时直接执行：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">systemd-envupdate
+# 或者显式指定
+systemd-envupdate wayland-x9NJik5pyu
+</code></pre>
+<p>实际脚本还会用 <code>wayland-info</code> 探测 socket 是否真的能连上，
+避免选到残留的死 socket；并在环境变化或服务失败时才重启 portal。</p>
+<h3 id="ke-xuan-zai-zsh-deng-lu-shi-zi-dong-tong-bu">可选：在 zsh 登录时自动同步</h3>
+<p>如果不想每次手动跑，也可以在 <code>.zshrc</code> / <code>.my_zshrc</code> 里加一段，
+当 shell 拿到有效的 <code>WAYLAND_DISPLAY</code> 时自动同步给 systemd --user：</p>
+<pre data-lang="zsh" class="language-zsh "><code class="language-zsh" data-lang="zsh">if [ -n &quot;${WAYLAND_DISPLAY:-}&quot; ] &amp;&amp; [ -S &quot;${XDG_RUNTIME_DIR}&#x2F;${WAYLAND_DISPLAY}&quot; ]; then
+  if [ &quot;$(systemctl --user show-environment 2&gt;&#x2F;dev&#x2F;null \
+          | sed -n &#x27;s&#x2F;^WAYLAND_DISPLAY=&#x2F;&#x2F;p&#x27;)&quot; != &quot;$WAYLAND_DISPLAY&quot; ]; then
+    systemctl --user set-environment WAYLAND_DISPLAY=&quot;$WAYLAND_DISPLAY&quot; 2&gt;&#x2F;dev&#x2F;null
+    systemctl --user reset-failed xdg-desktop-portal.service xdg-desktop-portal-gtk.service 2&gt;&#x2F;dev&#x2F;null
+    systemctl --user restart xdg-desktop-portal.service 2&gt;&#x2F;dev&#x2F;null
+  fi
+  dbus-update-activation-environment --systemd WAYLAND_DISPLAY 2&gt;&#x2F;dev&#x2F;null
+fi
+</code></pre>
+<p>之所以不要把 <code>wayland-x9NJik5pyu</code> 写死在 <code>environment.d</code>：
+它是 waypipe 每次会话随机生成的，下次连接名字就会变；
+更适合在会话启动 shell 时动态同步。</p>
+<h2 id="pai-cha-gong-ju-xiang">排查工具箱</h2>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash"># 1. 看 sh 的环境
+echo &quot;DISPLAY=$DISPLAY WAYLAND_DISPLAY=$WAYLAND_DISPLAY XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR&quot;
+
+# 2. 看 wayland socket 是否存在&#x2F;被谁监听
+ss -xlp | grep wayland
+wayland-info   # 直接测试当前 WAYLAND_DISPLAY
+
+# 3. 看 systemd --user 环境
+systemctl --user show-environment
+
+# 4. 看 portal 服务状态和日志
+systemctl --user status xdg-desktop-portal.service xdg-desktop-portal-gtk.service
+journalctl --user -u xdg-desktop-portal-gtk.service -n 50 --no-pager
+
+# 5. 跟踪应用卡在哪个 D-Bus 调用
+strace -f -e trace=connect,sendmsg -s 300 -o &#x2F;tmp&#x2F;app.strace &lt;command&gt;
+
+# 6. 排查后重启 portal
+systemctl --user reset-failed xdg-desktop-portal.service xdg-desktop-portal-gtk.service
+systemctl --user restart xdg-desktop-portal.service
+</code></pre>
+<h2 id="zong-jie">总结</h2>
+<ol>
+<li><code>remote-viewer</code> 启动慢不是 VNC 问题，而是 GTK 启动时探测
+<code>xdg-desktop-portal</code>，portal 后端因缺少 <code>WAYLAND_DISPLAY</code> 启动失败，
+触发 25 秒 D-Bus 超时。</li>
+<li><strong>shell 环境≠ systemd --user 环境</strong>。<code>systemctl --user</code> 拉起的服务继承
+systemd manager 的环境，不会自动拿到你当前 shell 的新变量。</li>
+<li>Wayland 客户端用 <code>$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY</code> 找 compositor；
+waypipe 会把它写进登录 shell，但需要额外同步给 systemd --user。</li>
+<li>修复方式是 <code>systemctl --user set-environment</code> +
+<code>dbus-update-activation-environment --systemd</code> + 重启 portal 服务；
+写成 <code>systemd-envupdate</code> 脚本可以在 waypipe 会话切换时手动刷新。</li>
+<li>“强制 X11”或“绕开 session bus”能临时工作，但只是绕过了症状；
+保留 Wayland 链路时，让 portal 后端能正确打开 display 才是根因修复。</li>
+</ol>
+
+      <nav>
+        <div>
+          <a href="https://blog.juzhong.asia/2026/12/xremap-space-repeat-qingjian-ibus/">&#8249; 按一次空格无限连发：xremap + 青简 IBus + GTK 输入乱序排查记</a>
+        </div>
+        <div>
+          <a href="https://blog.juzhong.asia/2026/12/gnome-desktop-run-script-no-terminal/"> 桌面右击运行 .sh 没有终端：ding 与 Nautilus 的两条启动路径 &#8250;</a>
+        </div>
+      </nav>
+    </article>
+
+    <div class="sblock">
+      <div class="blockdiv sticky">
+        <a class="b s150" href="#">索引</a>
+        <div>
+          <a href="#xian-xiang">现象</a>
+        </div>
+        <div>
+          <a href="#huan-jing-bei-jing">环境背景</a>
+        </div>
+        <div>
+          <a href="#pai-cha-guo-cheng">排查过程</a>
+        </div>
+        <div class="hpad">
+          <a href="#1-xian-que-ren-wayland-display-ben-shen-shi-fou-you-xiao"><small>- 1. 先确认 Wayland display 本身是否有效</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#2-zou-pian-de-fang-xiang-qiang-zhi-x11-neng-chu-chuang-kou"><small>- 2. 走偏的方向：强制 X11 能出窗口</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#3-strace-zhua-dao-25-miao-chao-shi"><small>- 3. strace 抓到 25 秒超时</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#4-cha-kan-portal-xiang-guan-yong-hu-fu-wu"><small>- 4. 查看 portal 相关用户服务</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#5-dui-bi-shell-huan-jing-he-systemd-user-huan-jing"><small>- 5. 对比 shell 环境和 systemd --user 环境</small></a>
+        </div>
+        <div>
+          <a href="#yuan-li-liang-ge-huan-jing-bu-shi-tong-yi-ge">原理：两个“环境”不是同一个</a>
+        </div>
+        <div class="hpad">
+          <a href="#shell-huan-jing"><small>- shell 环境</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#systemd-user-huan-jing"><small>- systemd --user 环境</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#wayland-ke-hu-duan-ru-he-zhao-xian-shi-fu-wu"><small>- Wayland 客户端如何找显示服务</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#gtk-wei-shen-me-hui-diao-yong-xdg-desktop-portal"><small>- GTK 为什么会调用 xdg-desktop-portal</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#wei-shen-me-shi-25-miao"><small>- 为什么是 25 秒</small></a>
+        </div>
+        <div>
+          <a href="#jie-jue-fang-an">解决方案</a>
+        </div>
+        <div class="hpad">
+          <a href="#li-ji-xiu-fu"><small>- 立即修复</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#xie-cheng-shou-dong-jiao-ben-systemd-envupdate"><small>- 写成手动脚本 systemd-envupdate</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#ke-xuan-zai-zsh-deng-lu-shi-zi-dong-tong-bu"><small>- 可选：在 zsh 登录时自动同步</small></a>
+        </div>
+        <div>
+          <a href="#pai-cha-gong-ju-xiang">排查工具箱</a>
+        </div>
+        <div>
+          <a href="#zong-jie">总结</a>
+        </div>
+      </div>
+    </div>
+  </main>
+  <footer>
+    <div class="c">
+      <nav class="tpad"><div></div></nav>
+      <p> &copy; <span id="year">2026</span> 墨雪天琊</p>
+      <p>Powered by <a href="https://www.getzola.org/" target="_blank">Zola</a> & <a href="https://github.com/jieiku/abridge/" target="_blank">Abridge</a></p>
+    </div>
+  </footer><span class="topout">
+<span class="topleft"> </span><a href="#" class="top" title="Back to Top"><i class="svgs svgh angu"></i></a>
+</span>
+</body>
+</html>

@@ -1,0 +1,291 @@
+
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <script src="https://blog.juzhong.asia/js/theme.min.js"></script>
+  <link rel="stylesheet" href="https://blog.juzhong.asia/abridge.css?h=11008b611808be942688" />
+  <link rel="stylesheet" href="https://blog.juzhong.asia/extra.css?h=c4e7981c56f052b93039" />
+  <meta charset="utf-8" />
+  <meta http-equiv="x-ua-compatible" content="ie=edge" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="base" content="https://blog.juzhong.asia" />
+  <meta name="HandheldFriendly" content="True" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="alternate" type="application/atom+xml" title="墨雪天琊 Atom Feed" href="https://blog.juzhong.asia/atom.xml" />
+  <meta name="robots" content="index, follow" />
+  <meta name="googlebot" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
+  <meta name="bingbot" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
+  <title>Linux 网络不通：e1000e 网卡 Hardware Unit Hang 排查与自愈 | 墨雪天琊</title>
+  <meta name="copyright" content="墨雪天琊" />
+  <meta name="description" content="断网但链路仍显示 up：I219-LM e1000e 报 Hardware Unit Hang 致流量黑洞；关 TSO&#x2F;GSO&#x2F;EEE 缓解，看门狗自动重载驱动恢复，并修正旧文 ASPM 归因" />
+  <link rel="canonical" href="https://blog.juzhong.asia/2026/03/linux网络不通网卡缺陷排查记录/" />
+  <meta property="og:url" content="https://blog.juzhong.asia/2026/03/linux网络不通网卡缺陷排查记录/" />
+  <meta name="twitter:url" content="https://blog.juzhong.asia/2026/03/linux网络不通网卡缺陷排查记录/" />
+  <meta property="og:description" content="断网但链路仍显示 up：I219-LM e1000e 报 Hardware Unit Hang 致流量黑洞；关 TSO&#x2F;GSO&#x2F;EEE 缓解，看门狗自动重载驱动恢复，并修正旧文 ASPM 归因" />
+  <meta name="twitter:description" content="断网但链路仍显示 up：I219-LM e1000e 报 Hardware Unit Hang 致流量黑洞；关 TSO&#x2F;GSO&#x2F;EEE 缓解，看门狗自动重载驱动恢复，并修正旧文 ASPM 归因" />
+  <meta property="og:title" content="Linux 网络不通：e1000e 网卡 Hardware Unit Hang 排查与自愈 | 墨雪天琊" />
+  <meta name="twitter:title" content="Linux 网络不通：e1000e 网卡 Hardware Unit Hang 排查与自愈 | 墨雪天琊" />
+  <meta name="twitter:card" content="summary" />
+  <meta property="og:site_name" content="墨雪天琊" />
+  <meta property="og:locale" content="zh_CN" />
+  <meta property="og:type" content="website" />
+  <meta property="og:updated_time" content="2026-12-18" />
+  <script defer src="https://talk.hyvor.com/embed/embed.js" type="module"></script>
+  <script defer src="https://blog.juzhong.asia/js/theme_button.js?h=12a31e87fcbe7a55e953"></script>
+  <script defer src="https://blog.juzhong.asia/js/email.js?h=ee3dd742e11c5014fdef"></script>
+  <script defer src="https://blog.juzhong.asia/js/codecopy.js?h=0a54f99e682443925d3a"></script>
+  <script defer src="https://blog.juzhong.asia/js/elasticlunr.min.js?h=4f648b9e42abdef9c436"></script>
+  <script defer src="https://blog.juzhong.asia/search_index.en.js?h=fbe87f0d3853a837e307"></script>
+  <script defer src="https://blog.juzhong.asia/js/searchjava.js?h=afc943710b713d57871a"></script>
+  <noscript><link rel="stylesheet" href="https://blog.juzhong.asia/nojs.css" /></noscript>
+</head>
+<body>
+  <header>
+    <nav>
+      <div><big><a href="https://blog.juzhong.asia" title="墨雪天琊">墨雪天琊</a></big></div>
+      <div>
+
+        <div>
+          <ul><li><a class="s110" href="https://blog.juzhong.asia/"> 首页 </a></li><li><a class="s110" href="https://blog.juzhong.asia/archive/"> 归档 </a></li><li><a class="s110" href="https://blog.juzhong.asia/updated/"> 最近更新 </a></li><li><a class="s110" href="https://blog.juzhong.asia/tags/"> 标签 </a></li><li><a class="s110" href="https://blog.juzhong.asia/search/"> 搜索 </a></li><li><a class="s110" href="https://blog.juzhong.asia/obsidian/"> 摘录 </a></li><li><i type="reset" id="mode" class="js svgs adjust"></i></ul>
+        </div>
+
+        <div>
+          <div>
+            <form autocomplete=off class="js" name="goSearch" id="searchbox">
+              <div class="searchd">
+                <input id="searchinput" type="text" placeholder="搜索" title="Search" />
+                <button type="submit" title="Search" class="svgs svgm search"></button>
+              </div>
+              <div class="results"><div id="suggestions"></div></div>
+            </form>
+          </div>
+        </div>
+
+      </div>
+    </nav>
+  </header>
+  <main>
+    <article>
+      <h1><a href="https://blog.juzhong.asia/2026/03/linux网络不通网卡缺陷排查记录/">Linux 网络不通：e1000e 网卡 Hardware Unit Hang 排查与自愈</a></h1>
+
+      <span class="s95"> <span class="rpad"></span> 三月 20, 2026 <span class="rpad"></span>更新: 十二月 18, 2026 <span class="rpad"></span> [<a href="https://blog.juzhong.asia/categories/linux-yu-xi-tong/">Linux 与系统</a>] #<a href="https://blog.juzhong.asia/tags/wang-luo/">网络</a>  #<a href="https://blog.juzhong.asia/tags/ying-jian/">硬件</a>  #<a href="https://blog.juzhong.asia/tags/systemd/">systemd</a> </span>
+
+    
+
+
+<h1 id="xian-xiang">现象</h1>
+<p>查看<code>ip route</code> <code>ip link</code> <code>ip -4 addr</code> <code>bridge show</code> 等多个命令，没有发现明显问题
+怀疑是linux网桥导致的问题，后面发现是物理网卡hung了</p>
+<h1 id="cha-kan-dmesg">查看dmesg</h1>
+<p>sudo dmesg -w</p>
+<pre data-lang="txt" class="language-txt "><code class="language-txt" data-lang="txt">[318451.739250] e1000e 0000:00:1f.6 enp0s31f6: Detected Hardware Unit Hang:
+                  TDH                  &lt;ed&gt;
+                  TDT                  &lt;10&gt;
+                  next_to_use          &lt;10&gt;
+                  next_to_clean        &lt;ec&gt;
+                buffer_info[next_to_clean]:
+                  time_stamp           &lt;110b9fd62&gt;
+                  next_to_watch        &lt;ed&gt;
+                  jiffies              &lt;112f6a400&gt;
+                  next_to_watch.status &lt;0&gt;
+                MAC Status             &lt;40080083&gt;
+                PHY Status             &lt;796d&gt;
+                PHY 1000BASE-T Status  &lt;3800&gt;
+                PHY Extended Status    &lt;3000&gt;
+                PCI Status             &lt;10&gt;
+
+</code></pre>
+<h1 id="zhen-duan-jie-guo-he-xin-zhen-duan-2026-03-chu-ci-ji-lu">诊断结果 核心诊断（2026-03 初次记录）</h1>
+<ul>
+<li>硬件型号：Intel I219-LM (rev 11)。这是 Dell OptiPlex 7090 等商用机常见的板载网卡。</li>
+<li>内核版本：6.17.0-19-generic。这是一个非常新的内核（Ubuntu 24.04 的 HWE 边缘或开发版内核）。</li>
+<li>故障原因：新版内核中的 e1000e 驱动与 I219-LM (rev 11) 存在兼容性问题。</li>
+<li>Intel I219 系列网卡在 Linux 下以“挑剔”著称，经常在新内核中出现 Hardware Unit Hang。</li>
+<li>错误日志显示驱动检测到发送/接收队列死锁，这通常是因为新内核的电源管理策略（ASPM）或中断处理逻辑与该特定修订版（rev 11）的硬件不匹配导致的。</li>
+</ul>
+<h1 id="jie-jue-fang-an-2026-03-chu-ci-ji-lu">解决方案（2026-03 初次记录）</h1>
+<h2 id="lin-shi-ce-shi-wu-xu-zhong-qi-yun-xing-yi-xia-ming-ling-guan-bi-gai-wang-qia-de-aspm-zhu-dong-zhuang-tai-dian-yuan-guan-li">临时测试（无需重启）： 运行以下命令关闭该网卡的 ASPM（主动状态电源管理）：</h2>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash"># 注意：需要 root 权限
+sudo setpci -s 00:1f.6 0x50.B=0x00
+# 如果命令提示找不到 setpci，请先安装：
+sudo apt install pciutils
+</code></pre>
+<p>执行完上述命令后，重置网卡：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">sudo ip link set enp0s31f6 down
+sudo ip link set enp0s31f6 up
+</code></pre>
+<h2 id="yong-jiu-sheng-xiao-xiu-gai-grub">永久生效（修改 GRUB）：</h2>
+<ul>
+<li>如果临时测试有效，需要修改启动参数永久生效：</li>
+<li>sudo nano /etc/default/grub</li>
+<li>找到 GRUB_CMDLINE_LINUX_DEFAULT 这一行，在引号内添加 pcie_aspm=off。</li>
+<li>GRUB_CMDLINE_LINUX_DEFAULT="quiet splash pcie_aspm=off"</li>
+<li>保存退出后，更新 GRUB 并重启：</li>
+</ul>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">sudo update-grub
+sudo reboot
+</code></pre>
+<h2 id="jin-yong-te-ding-de-wang-qia-jie-neng-gong-neng">禁用特定的网卡节能功能</h2>
+<p>如果方案一无效，尝试通过 ethtool 禁用网卡内部的节能选项。</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">sudo apt install ethtool
+sudo ethtool enp0s31f6 | grep -E &quot;Wake-on|Energy&quot;
+# 关闭 Wake-on-LAN
+sudo ethtool -s enp0s31f6 wol d
+
+# 关闭 Energy Efficient Ethernet (EEE) - 这对 I219 很重要
+sudo ethtool --set-eee enp0s31f6 eee off
+# 注：如果 --set-eee 提示不支持，可以忽略该行。
+# 为了让这些设置在重启后依然有效，你可以创建一个 systemd 服务或将其放入 &#x2F;etc&#x2F;network&#x2F;interfaces (如果是旧版 networking) 或 Netplan 的配置中。
+</code></pre>
+<p>快速临时测试脚本：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">sudo ip link set enp0s31f6 down
+sudo ethtool -s enp0s31f6 wol d
+sudo ethtool --set-eee enp0s31f6 eee off 2&gt;&#x2F;dev&#x2F;null
+sudo ip link set enp0s31f6 up
+</code></pre>
+<h1 id="2026-12-18-fu-fa-geng-xin">2026-12-18 复发更新</h1>
+<p>同一台机器的 <code>enp0s31f6</code>（I219-LM）再次出现完全相同的 <code>Detected Hardware Unit Hang</code>。这次把现象、误导点、缓解和自愈方案记全。</p>
+<h2 id="fu-fa-shi-jian-xian">复发时间线</h2>
+<ul>
+<li>12-18 13:01:38 起，内核日志连续打印 <code>e1000e 0000:00:1f.6 enp0s31f6: Detected Hardware Unit Hang</code>（每 ~2 秒一次，TDH <code>&lt;58&gt;</code>、TDT <code>&lt;6c&gt;</code> 卡死）；到 13:14:52 关机共 <strong>398 次</strong>。</li>
+<li><strong>全程没有</strong> <code>NIC Link is Down</code> / <code>Reset adapter</code> / <code>NETDEV WATCHDOG</code> 之类的恢复日志：物理 link 一直显示 up，驱动只打日志、没有执行有效 reset。</li>
+<li>13:03:30 代理 SSH 隧道失联（ServerAlive 超时约 90s）；之后重连全部 <code>No route to host</code>（连 ARP 都通不了）→ 故障在 L2，但路由表/NetworkManager 毫无感知。</li>
+<li>13:11:12 WiFi 被主动断开；13:14:53 重启，13:15:23 新 boot 后恢复，hang 计数 0。</li>
+<li>前几个 boot 都没有出现过；无 OOM、无 suspend/resume、无该网卡的 PCIe AER 错误。</li>
+</ul>
+<h2 id="wei-shen-me-duan-wang-liao-xi-tong-huan-jue-de-wang-luo-zheng-chang">为什么断网了系统还觉得“网络正常”</h2>
+<p><code>enp0s31f6</code> 是 <code>bridge0</code> 的从端口，<code>bridge0</code> 上配了静态 IP 和默认路由。hang 后物理 link 保持 up，NetworkManager 看不到 carrier lost，默认路由继续指向已经不通的 <code>bridge0</code>，所有流量掉进黑洞；WiFi 即使连着也不会接管默认路由。所以 <code>ip route</code> / <code>ip link</code> / <code>bridge show</code> 全都“正常”，只有内核日志在刷 hang。</p>
+<h2 id="dui-2026-03-jie-lun-de-xiu-zheng">对 2026-03 结论的修正</h2>
+<ul>
+<li>原文把根因归为“新内核 e1000e 与 I219-LM (rev 11) 的 ASPM 兼容问题”，建议 <code>setpci</code> 关 ASPM / GRUB 加 <code>pcie_aspm=off</code>。复查当前机器的启动参数，里面并<strong>没有</strong> <code>pcie_aspm=off</code>（只有 <code>quiet splash</code> 等），说明当时那套“永久生效”方案并未真正落地。</li>
+<li>进一步核对发现，<strong>2026-03 当时只执行过临时测试命令</strong>（shell history 可见 2026-03-20 09:49 前后的 <code>ip link set down/up enp0s31f6</code> 和一次 <code>setpci -s 00:1f.6 0x50.B=0x00</code>），这类操作重启或驱动重载后就失效；系统里从来没有写入 <code>pcie_aspm=off</code>、没有 ethtool 持久化配置（复发前实测 EEE 仍为 <code>enabled - inactive</code>、TSO/GSO/GRO 全为 <code>on</code>）、也没有任何看门狗/自愈服务。所以这不是“做了防护又失效”，而是<strong>建议方案只停留在排查记录里，没有真正持久化应用</strong>。</li>
+<li>2026-12 这次复发发生在 <code>7.0.0-48-generic</code> 内核上，<code>/sys/module/pcie_aspm/parameters/policy</code> 为默认的 <code>[default]</code>。<strong>ASPM 是不是根因当时并没有做过对照验证</strong>，原结论只是推测；确定的事实是 e1000e/I219 的 <strong>TX 单元硬件挂起</strong>（descriptor ring 卡死），重启或重载驱动才能清掉。</li>
+<li>原文“关闭 EEE”方向仍然有用；本次进一步关闭 TSO/GSO/GRO 并增加自动恢复看门狗。排查记录里的“建议方案”不等于“已部署”，落地后要用 <code>/proc/cmdline</code>、配置文件 grep、<code>ethtool -k</code>、<code>ethtool --show-eee</code>、<code>systemctl is-active</code> 等逐项验证。</li>
+</ul>
+<h2 id="huan-jie-chi-jiu-hua-guan-bi-tso-gso-gro-yu-eee">缓解：持久化关闭 TSO/GSO/GRO 与 EEE</h2>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash"># 1) 找到绑定有线网卡的 NetworkManager 连接（输出 uuid:device）
+nmcli -t -f UUID,DEVICE con show --active
+# 2) 持久化设置（Ubuntu netplan 环境会回写到 &#x2F;etc&#x2F;netplan&#x2F;90-NM-&lt;uuid&gt;.yaml 的 networkmanager.passthrough）
+nmcli con mod &lt;uuid&gt; \
+    ethtool.feature-tso off \
+    ethtool.feature-gso off \
+    ethtool.feature-gro off \
+    ethtool.eee-enabled off
+# 3) 立即对在用设备生效（nmcli device reapply 不支持 ethtool setting）
+ethtool -K enp0s31f6 tso off gso off gro off
+ethtool --set-eee enp0s31f6 eee off   # 触发链路重新协商，会闪断约 3 秒
+</code></pre>
+<p>验证：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash">ethtool -k enp0s31f6 | grep -E &#x27;^(tcp-segmentation|generic-segmentation|generic-receive)-offload:&#x27;
+ethtool --show-eee enp0s31f6 | head -2
+</code></pre>
+<p>重载驱动/重新激活连接后，NM 会自动重新应用这些设置（实测重载后仍为 off / disabled）。踩坑：<code>nmcli device reapply enp0s31f6</code> 会报 <code>Can't reapply any changes to 'ethtool' setting</code>。</p>
+<h2 id="zi-dong-hui-fu-jian-ce-dao-hang-jiu-zhong-zai-e1000e-qu-dong">自动恢复：检测到 hang 就重载 e1000e 驱动</h2>
+<p>不再需要等整机重启。思路：systemd timer 每 15s 检查当前 boot 内核日志，若 <code>Detected Hardware Unit Hang</code> 计数 ≥ 3 且大于已处理计数，就重载 <code>e1000e</code> 驱动并重新拉起桥接端口：</p>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash"># 触发恢复（root）
+modprobe -r e1000e &amp;&amp; modprobe e1000e
+# 等 udev 把接口改名回 enp0s31f6 后，触发 NetworkManager 激活
+timeout -k 2 3 nmcli device connect enp0s31f6 || true
+# 轮询到链路 LOWER_UP（状态正常后 bridge 端口自动回到 forwarding）
+ip -br link show dev enp0s31f6
+</code></pre>
+<p>几个实测坑：</p>
+<ul>
+<li>设备刚重载出来时 NM 可能还没自动激活从端口，需要 <code>nmcli device connect</code> 推一把；</li>
+<li><code>nmcli device connect</code> 触发激活后<strong>进程本身可能一直不退出</strong>（NM daemon 侧约 1 秒就已 activated、几秒后 carrier up），必须用 <code>timeout</code> 限时并靠 <code>ip</code>/carrier 轮询判断恢复，不能等 nmcli 返回；</li>
+<li><code>modprobe -r e1000e</code> 时 NM 会打 <code>ethtool: failure resetting ...</code> 的警告，设备正在移除，良性。</li>
+</ul>
+<p>实测恢复流程在 7~10 秒内完成，<code>bridge0</code> 端口回到 forwarding。状态文件放 <code>/run</code>（重启清零），冷却 60s、每 boot 最多尝试 5 次（避免硬件彻底挂死时无限重载），日志写入 journal（tag 如 <code>e1000e-watchdog</code>），可 <code>journalctl -t &lt;tag&gt; -b</code> 查看。</p>
+<h2 id="pai-cha-ming-ling-hui-zong">排查命令汇总</h2>
+<pre data-lang="bash" class="language-bash "><code class="language-bash" data-lang="bash"># 当前&#x2F;上次 boot 的 hang 次数与时间范围
+journalctl -b -1 -k --no-pager -o short-iso | grep -c &#x27;Detected Hardware Unit Hang&#x27;
+journalctl -b -1 -k --no-pager -o short-iso | grep &#x27;Detected Hardware Unit Hang&#x27; | head -3
+journalctl -b -1 -k --no-pager -o short-iso | grep &#x27;Detected Hardware Unit Hang&#x27; | tail -3
+# 链路&#x2F;桥状态（hang 时仍可能显示 UP &#x2F; forwarding）
+ip -br link show enp0s31f6
+bridge link show
+# offload &#x2F; EEE 状态
+ethtool -k enp0s31f6 | grep -E &#x27;tso|gso|gro&#x27;
+ethtool --show-eee enp0s31f6
+</code></pre>
+<h2 id="zong-jie">总结</h2>
+<ul>
+<li><code>e1000e</code> 的 <code>Detected Hardware Unit Hang</code> 是硬件 TX 队列挂起，<strong>link 不掉所以软件层无感知</strong>（NetworkManager、路由表、WiFi 接管都看不出问题）；只有内核日志有证据，重启或重载驱动才能恢复。</li>
+<li>预防：关 TSO/GSO/GRO/EEE；兜底：内核日志监控 + 自动重载驱动，恢复时间从“手动重启整机”降到十秒内。</li>
+<li>若同一 boot 看门狗重试 5 次仍无法恢复，再考虑网卡硬件/BIOS 或更换独立网卡。</li>
+</ul>
+
+      <nav>
+        <div>
+          <a href="https://blog.juzhong.asia/2026/03/启动libvirt失败/">&#8249; 启动libvirt失败</a>
+        </div>
+        <div>
+          <a href="https://blog.juzhong.asia/2026/03/sshd安全加固/"> sshd 安全加固 &#8250;</a>
+        </div>
+      </nav>
+    </article>
+
+    <div class="sblock">
+      <div class="blockdiv sticky">
+        <a class="b s150" href="#">索引</a>
+        <div>
+          <a href="#xian-xiang">现象</a>
+        </div>
+        <div>
+          <a href="#cha-kan-dmesg">查看dmesg</a>
+        </div>
+        <div>
+          <a href="#zhen-duan-jie-guo-he-xin-zhen-duan-2026-03-chu-ci-ji-lu">诊断结果 核心诊断（2026-03 初次记录）</a>
+        </div>
+        <div>
+          <a href="#jie-jue-fang-an-2026-03-chu-ci-ji-lu">解决方案（2026-03 初次记录）</a>
+        </div>
+        <div class="hpad">
+          <a href="#lin-shi-ce-shi-wu-xu-zhong-qi-yun-xing-yi-xia-ming-ling-guan-bi-gai-wang-qia-de-aspm-zhu-dong-zhuang-tai-dian-yuan-guan-li"><small>- 临时测试（无需重启）： 运行以下命令关闭该网卡的 ASPM（主动状态电源管理）：</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#yong-jiu-sheng-xiao-xiu-gai-grub"><small>- 永久生效（修改 GRUB）：</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#jin-yong-te-ding-de-wang-qia-jie-neng-gong-neng"><small>- 禁用特定的网卡节能功能</small></a>
+        </div>
+        <div>
+          <a href="#2026-12-18-fu-fa-geng-xin">2026-12-18 复发更新</a>
+        </div>
+        <div class="hpad">
+          <a href="#fu-fa-shi-jian-xian"><small>- 复发时间线</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#wei-shen-me-duan-wang-liao-xi-tong-huan-jue-de-wang-luo-zheng-chang"><small>- 为什么断网了系统还觉得“网络正常”</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#dui-2026-03-jie-lun-de-xiu-zheng"><small>- 对 2026-03 结论的修正</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#huan-jie-chi-jiu-hua-guan-bi-tso-gso-gro-yu-eee"><small>- 缓解：持久化关闭 TSO&#x2F;GSO&#x2F;GRO 与 EEE</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#zi-dong-hui-fu-jian-ce-dao-hang-jiu-zhong-zai-e1000e-qu-dong"><small>- 自动恢复：检测到 hang 就重载 e1000e 驱动</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#pai-cha-ming-ling-hui-zong"><small>- 排查命令汇总</small></a>
+        </div>
+        <div class="hpad">
+          <a href="#zong-jie"><small>- 总结</small></a>
+        </div>
+      </div>
+    </div>
+  </main>
+  <footer>
+    <div class="c">
+      <nav class="tpad"><div></div></nav>
+      <p> &copy; <span id="year">2026</span> 墨雪天琊</p>
+      <p>Powered by <a href="https://www.getzola.org/" target="_blank">Zola</a> & <a href="https://github.com/jieiku/abridge/" target="_blank">Abridge</a></p>
+    </div>
+  </footer><span class="topout">
+<span class="topleft"> </span><a href="#" class="top" title="Back to Top"><i class="svgs svgh angu"></i></a>
+</span>
+</body>
+</html>
